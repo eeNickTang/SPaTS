@@ -50,9 +50,7 @@ W&B is disabled by default. To enable it, run `wandb login`, set
 
 ## <div align="center">:package:Model Weights</div>
 
-**We do not release SPaTS checkpoints.** This repo provides training / inference / evaluation code only.
-
-Reproduce from public Qwen-VL bases:
+Reproduce from public Qwen3-VL bases:
 
 | Model | HuggingFace ID |
 |-------|----------------|
@@ -203,6 +201,9 @@ eval/data/
 
 The evaluation launchers use `eval/data/` by default. These auxiliary files are not included in this repository.
 
+## <div align="center">:mag:Case</div>
+
+![SPaTS case study.](./assets/case_study.png)
 
 ## <div align="center">:clipboard:Citation</div>
 If you find our work useful or interesting, please feel free to cite it!
