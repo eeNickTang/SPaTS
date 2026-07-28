@@ -56,8 +56,8 @@ Reproduce from public Qwen-VL bases:
 
 | Model | HuggingFace ID |
 |-------|----------------|
-| 2B base | `Qwen/Qwen3-VL-2B-Instruct` |
-| 4B base | `Qwen/Qwen3-VL-4B-Instruct` |
+| 2B base | [`Qwen/Qwen3-VL-2B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct) |
+| 4B base | [`Qwen/Qwen3-VL-4B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) |
 
 Full pipeline (SFT → SPaSO) and checkpoint paths: [`configs/README.md`](configs/README.md).
 
@@ -113,20 +113,18 @@ python dataset/spats_preprocess.py \
     --out_root data/SPaTS
 ```
 
-Processed layout (what training / inference expect):
+The preprocessor writes each available dataset split in the same format:
 
 ```
-data/SPaTS/spot/
-├─totaltext/{train,test}/{images,annotations.jsonl}
-├─CTW1500/{train,test}/...
-├─icdar2013/{train,test}/...
-├─icdar2015/{train,test}/...
-├─mlt2017/train/...
-├─syntext1/train/...
-└─syntext2/train/...
+data/SPaTS/spot/<dataset>/<split>/
+├── annotations.jsonl
+└── images/
 ```
 
-Configs use `dataset_root: data/SPaTS` (the code appends `spot/`).
+- Both `train/` and `test/`: `totaltext`, `CTW1500`, `icdar2013`, `icdar2015`
+- `train/` only: `mlt2017`, `syntext1`, `syntext2`
+
+SFT reads the `train/` splits, while inference and evaluation read the `test/` splits. In training configs, `dataset_root` is the parent directory `data/SPaTS`; the configured task (`task: spot`) selects its `spot/` subdirectory.
 
 ## <div align="center">:rocket:Train</div>
 
@@ -187,11 +185,27 @@ bash eval/scripts/eval_spot_patch.sh SPaTS-4B-GRPO all
 
 Results are written under `output/eval/spot/`.
 
-Use the GT and lexicons from the SPTS evaluation package and place them under
-`eval/data/textspotting/gt/` before running evaluation.
+Lexicon-based evaluation uses the same auxiliary ground-truth and lexicon files as SPTS. Follow the **Evaluation** section of the [SPTS README](https://github.com/shannanyinxiang/SPTS#evaluation), download both packages, and organize them as follows:
+
+```text
+eval/data/
+├── label/
+│   ├── gt_ctw1500/
+│   ├── gt_ic13/
+│   ├── gt_ic15/
+│   └── gt_totaltext/
+└── lexicons/
+    ├── ctw1500/
+    ├── ic13/
+    ├── ic15/
+    └── totaltext/
+```
+
+The evaluation launchers use `eval/data/` by default. These auxiliary files are not included in this repository.
+
 
 ## <div align="center">:clipboard:Citation</div>
-
+If you find our work useful or interesting, please feel free to cite it!
 ```bibtex
 @inproceedings{tang2026spats,
   title     = {One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting},
@@ -207,3 +221,7 @@ Rui Tang: eeruitang@gmail.com
 ## <div align="center">:bookmark_tabs:Copyright</div>
 
 Copyright 2026, Deep Learning and Vision Computing (DLVC) Lab, South China University of Technology. [http://www.dlvc-lab.net](http://www.dlvc-lab.net/).
+
+## <div align="center">:handshake:Acknowledgements</div>
+
+This project is built upon the [PaDT](https://github.com/Gorilla-Lab-SCUT/PaDT) and [TRL](https://github.com/huggingface/trl) frameworks. We sincerely thank their authors and contributors for their excellent open-source work.

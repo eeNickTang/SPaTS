@@ -1916,7 +1916,7 @@ def main():
     parser.add_argument('--match_method', type=str, default='center', choices=['center', 'top_left', 'top_right', 'bottom_left', 'bottom_right'], help='Method to determine position')
     parser.add_argument('--with_lexicon', action='store_true', help='Whether to use lexicon-based recognition evaluation')
     parser.add_argument('--lexicon_type', type=int, default=0, choices=[0, 1, 2], help='Type of lexicon to use (0: none, 1: weak, 2: strong)')
-    parser.add_argument('--lexicon_root', type=str, help='Path to lexicon data root', default='./eval/data/textspotting/gt')
+    parser.add_argument('--lexicon_root', type=str, help='Path to evaluation auxiliary data root', default='eval/data')
     parser.add_argument('--match_dist_thres', type=float, default=0.4, help='Edit Distance threshold for lexicon matching')
     parser.add_argument('--iou_thres', type=float, default=0.6, help='IoU threshold for bounding box matching')
     parser.add_argument('--score_thres_list', type=float, nargs='+', default=[0.5, 0.8, 0.9, 0.95, 0.99], help='List of score thresholds to evaluate')
