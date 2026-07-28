@@ -1,0 +1,209 @@
+# <div align="center">:stars:SPaTS
+
+<div align="center">
+  <a href="http://dlvc-lab.net/lianwen/"> <img alt="SCUT DLVC Lab" src="https://img.shields.io/badge/SCUT-DLVC_Lab-A85882?logo=Academia&logoColor=hsl"></a>
+  <a href="https://www.acmmm2026.org/"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-coming_soon-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
+  <a href="https://arxiv.org/"> <img alt="Static Badge" src="https://img.shields.io/badge/arXiv-coming_soon-%23CE0000?logo=arXiv&logoColor=rgb&labelColor=gray"></a>
+  <a href="./LICENSE"> <img alt="Static Badge" src="https://img.shields.io/badge/License-MIT-2EA44F?logo=opensourceinitiative&logoColor=white"></a>
+<p></p>
+
+
+<a href="https://arxiv.org/"> <b>One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting</b> </a>
+
+<b>ACM International Conference on Multimedia (ACM MM), 2026</b>
+</div>
+
+## <div align="center">:ocean:Introduction</div>
+
+**SPaTS** (Single-Patch Text Spotting) is a vision-centric MLLM framework for scene text spotting. Unlike prior methods that assign multiple patches per text instance, SPaTS represents each instance with a **single optimal anchor patch**, eliminating redundancy and localization ambiguity.
+
+![SPaTS overview](./assets/image.png)
+
+<div align="center"><i>Motivation of SPaTS: single-patch grounding vs. multi-patch grounding</i></div>
+
+SPaTS introduces three core components:
+
+| Component | Full Name | Description |
+|-----------|-----------|-------------|
+| **SPaSO** | Single-patch Selective Optimization | RL-based visual-token selection via patch-level rewards (GRPO) |
+| **DEA** | Directional Embedding Alignment | Decouples feature magnitude and direction for stable visual prototypes |
+| **PED** | Patch-Enhanced Decoding | Fuses selected patch with language hidden states for precise geometry regression |
+
+## <div align="center">:earth_asia:Environment</div>
+
+**Requirements:** Python 3.11 · CUDA 12 · PyTorch 2.8
+
+```bash
+git clone https://github.com/eeNickTang/spats.git
+cd spats
+conda create -n spats python=3.11
+conda activate spats
+
+pip install -e .
+
+pip install flash-attn --no-build-isolation
+```
+
+Paper-default hyperparameters live in `configs/sft/` and `configs/spaso/`.
+W&B is disabled by default. To enable it, run `wandb login`, set
+`report_to: wandb`, and adjust `wandb_project` / `wandb_group` in the YAML.
+
+## <div align="center">:package:Model Weights</div>
+
+**We do not release SPaTS checkpoints.** This repo provides training / inference / evaluation code only.
+
+Reproduce from public Qwen-VL bases:
+
+| Model | HuggingFace ID |
+|-------|----------------|
+| 2B base | `Qwen/Qwen3-VL-2B-Instruct` |
+| 4B base | `Qwen/Qwen3-VL-4B-Instruct` |
+
+Full pipeline (SFT → SPaSO) and checkpoint paths: [`configs/README.md`](configs/README.md).
+
+## <div align="center">:hammer_and_pick:Data Preparation</div>
+
+Training data is the same as [SPTS](https://github.com/shannanyinxiang/SPTS). Download and organize datasets following the **Dataset** section in the SPTS README, then place them under `data/origin/`:
+
+```
+data/origin
+├─CTW1500
+│  ├─annotations
+│  │      test_ctw1500_maxlen25.json
+│  │      train_ctw1500_maxlen25_v2.json
+│  ├─ctwtest_text_image
+│  └─ctwtrain_text_image
+├─icdar2013
+│  │  ic13_test.json
+│  │  ic13_train.json
+│  ├─test_images
+│  └─train_images
+├─icdar2015
+│  │  ic15_test.json
+│  │  ic15_train.json
+│  ├─test_images
+│  └─train_images
+├─mlt2017
+│  │  train.json
+│  └─MLT_train_images
+├─syntext1
+│  │  train.json
+│  └─syntext_word_eng
+├─syntext2
+│  │  train.json
+│  └─emcs_imgs
+└─totaltext
+    │  test.json
+    │  train.json
+    ├─test_images
+    └─train_images
+```
+
+Convert SPTS-format data to SPaTS training JSONL:
+
+```bash
+bash dataset/scripts/spats_preprocess.sh
+```
+
+Or call the preprocessor directly:
+
+```bash
+python dataset/spats_preprocess.py \
+    --data_root data/origin \
+    --out_root data/SPaTS
+```
+
+Processed layout (what training / inference expect):
+
+```
+data/SPaTS/spot/
+├─totaltext/{train,test}/{images,annotations.jsonl}
+├─CTW1500/{train,test}/...
+├─icdar2013/{train,test}/...
+├─icdar2015/{train,test}/...
+├─mlt2017/train/...
+├─syntext1/train/...
+└─syntext2/train/...
+```
+
+Configs use `dataset_root: data/SPaTS` (the code appends `spot/`).
+
+## <div align="center">:rocket:Train</div>
+
+Training follows a two-stage pipeline starting from **Qwen3-VL** base weights (not included). Hyperparameters are under `configs/sft/` and `configs/spaso/`; shell scripts only launch distributed jobs.
+
+**Stage 1 — Supervised Fine-Tuning (SFT)** — initializes from `Qwen/Qwen3-VL-*-Instruct`
+
+```bash
+bash run_scripts/sft/spot_sft_2b.sh   # configs/sft/sft_2b.yaml
+bash run_scripts/sft/spot_sft_4b.sh   # configs/sft/sft_4b.yaml
+```
+
+**Stage 2 — SPaSO (Reinforcement Learning)** — initializes from SFT checkpoint
+
+```bash
+bash run_scripts/spaso/spot_spaso_2b.sh   # configs/spaso/spaso_2b.yaml
+bash run_scripts/spaso/spot_spaso_4b.sh   # configs/spaso/spaso_4b.yaml
+```
+
+The scripts default to 8 GPUs. Override GPU count with `NPROC`; pass a custom
+config as the first argument:
+
+```bash
+NPROC=4 CUDA_VISIBLE_DEVICES=0,1,2,3 \
+  bash run_scripts/sft/spot_sft_4b.sh configs/sft/sft_4b.yaml
+```
+
+## <div align="center">:clinking_glasses:Inference</div>
+
+Batch inference over test splits:
+
+```bash
+bash inference/scripts/SPaTS/infer.sh \
+  checkpoints/SPaTS-4B-GRPO all SPaTS-4B-GRPO
+```
+
+Arguments are `MODEL_PATH [DATASETS] [MODEL_NAME]`. Predictions are saved under
+`output/inference/{bbox,point,bezier}/SPaTS-4B-GRPO-all/`.
+
+Single-image demo:
+
+```bash
+python inference/demo/infer.py \
+    --model_path checkpoints/SPaTS-4B-GRPO \
+    --image_path /path/to/image.jpg
+```
+
+## <div align="center">:bar_chart:Evaluation</div>
+
+Run inference first, then pass the same model name and dataset selection:
+
+```bash
+bash eval/scripts/eval_spot_bbox.sh SPaTS-4B-GRPO all
+bash eval/scripts/eval_spot_bezier.sh SPaTS-4B-GRPO all
+bash eval/scripts/eval_spot_point.sh SPaTS-4B-GRPO all
+bash eval/scripts/eval_spot_patch.sh SPaTS-4B-GRPO all
+```
+
+Results are written under `output/eval/spot/`.
+
+Use the GT and lexicons from the SPTS evaluation package and place them under
+`eval/data/textspotting/gt/` before running evaluation.
+
+## <div align="center">:clipboard:Citation</div>
+
+```bibtex
+@inproceedings{tang2026spats,
+  title     = {One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting},
+  booktitle = {Proceedings of the 34th ACM International Conference on Multimedia (ACM MM '26)},
+  year      = {2026},
+}
+```
+
+## <div align="center">:pager:Contact</div>
+
+Rui Tang: eeruitang@gmail.com
+
+## <div align="center">:bookmark_tabs:Copyright</div>
+
+Copyright 2026, Deep Learning and Vision Computing (DLVC) Lab, South China University of Technology. [http://www.dlvc-lab.net](http://www.dlvc-lab.net/).

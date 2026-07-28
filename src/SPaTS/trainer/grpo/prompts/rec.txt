@@ -1,0 +1,1 @@
+Examine the localized area defined by VT: {obj}. Identify and output the exact content of the ["{label}"] situated within these spatial boundaries and wrap your final answer in \\boxed{{}}.

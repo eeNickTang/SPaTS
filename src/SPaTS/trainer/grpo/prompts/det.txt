@@ -1,0 +1,1 @@
+Please perform a precise visual detection task. Analyze the image to locate the specific ["{label}"] that displays: <content>{content}</content>. Output the VT and wrap the final answer in \\boxed{{}}.

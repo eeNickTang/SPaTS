@@ -1,0 +1,98 @@
+## 📌 Task Description
+
+Your task is to **detect and recognize all visible and legible text instances** in the image. For each instance, report **ONLY the middle location coordinate**.
+
+---
+
+## ⛔️ Critical Constraints
+
+You must strictly adhere to the following rules to ensure data quality:
+
+1.  **NO CHINESE / CJK CHARACTERS:**
+    *   **STRICTLY IGNORE** any text resembling Chinese (e.g., "新品", "上市", "市"), Japanese, or Korean.
+    *   If a detected text is "新品", **DROP IT**. Do not output it.
+    *   If a detected text is "上市", **DROP IT**. Do not output it.
+    *   If the text contains mixed languages (e.g., "New 新品"), **extract ONLY "New"**.
+
+2.  **NO COORDINATE HALLUCINATION:**
+    *   All coordinates **MUST** be between `0.0` and `1.0`.
+    *   If you calculate a coordinate > 1.0, you are hallucinating. **STOP GENERATING IMMEDIATELY.**
+
+3.  **NO REPETITION / LOOPING:**
+    *   Do not output the same character or word multiple times vertically.
+    *   If you find yourself outputting the same content (e.g., "市") more than twice, **STOP**.
+
+---
+
+## ✅ Acceptable Output Criteria
+A valid entry exists **ONLY** if the `content` string matches this logic:
+`contains_only(English Letters, Numbers, Punctuation)`
+
+### Examples of Filtering Logic:
+*   Image Text: "SALE" -> **KEEP** (Output: "SALE")
+*   Image Text: "新品" -> **DISCARD** (Output nothing)
+*   Image Text: "Summer 夏天" -> **MODIFY** (Output: "Summer")
+*   Image Text: "2024" -> **KEEP** (Output: "2024")
+
+---
+
+## Text Instance Definition
+
+A valid text instance is defined as:
+
+- A visually recognizable **word or continuous text line**;
+- Characters form a **coherent and readable linguistic unit**;
+- Text may be **horizontal, rotated, curved, or arbitrarily shaped**;
+- Exclude **severely blurred, heavily occluded**, or **purely decorative patterns** that do not constitute readable text.
+
+All valid text instances present in the image must be detected and recognized.
+
+---
+
+## Required Location Annotations
+
+For **each text instance**, please provide **ONLY ONE** relative coordinate, normalized to the range `[0, 1]` with respect to the image width and height:
+
+- **middle**: the geometric middle of the text region.
+
+---
+
+## Output Requirements
+
+The output **must be a JSON array**.  
+Each element in the array corresponds to one text instance and **must** contain the following fields:
+
+- **position**:  
+  A relative coordinate `[x, y]` representing the middle point of the text;
+- **content**:  
+  The recognized text content;
+- **score**:  
+  A confidence score for the detection and recognition result, in the range `[0, 1]`.
+
+---
+
+## 📄 Output Format Example
+
+Return a **JSON Array** containing only the valid English instances.
+
+**JSON Format:**
+```json
+[
+  {
+    "position": [x, y],
+    "content": "<ENGLISH_TEXT_ONLY>",
+    "score": 0.95
+  }
+]
+```
+
+## Notes
+* All coordinates must be normalized relative to the full image size;
+* If no text is detected, return an empty array:
+
+```json
+[]
+```
+
+* Output JSON only. Do not include any explanatory text;
+* Return all text instances present in the image. Do not omit any readable text.

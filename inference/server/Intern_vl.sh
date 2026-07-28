@@ -1,0 +1,1 @@
+lmdeploy serve api_server /root/data-fs/model/huggingface/OpenGVLab/InternVL3_5-4B-Instruct  --server-port 8010 --tp 1 --backend pytorch --model-name "InternVL3_5-4B-Instruct"

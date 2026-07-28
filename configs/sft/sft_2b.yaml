@@ -1,0 +1,34 @@
+# Stage 1 — SFT (2B). Starts from Qwen base (download via HuggingFace).
+# No SPaTS weights are released; this is the first training stage.
+full_logging: true
+dataset_root: data/SPaTS
+task: spot
+datasets: all
+gt_type: absolute
+output_dir: checkpoints/SPaTS-2B-SFT
+resume_from_checkpoint: true
+model_name_or_path: Qwen/Qwen3-VL-2B-Instruct
+per_device_train_batch_size: 6
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+use_visual_prototype_projection: false
+use_norm_before_scale: true
+norm_type: l2norm
+use_sft_vp_mask: false
+freeze_vision_modules: false
+use_geometry_interaction: true
+freeze_scale_after_warmup: true
+decoder_warmup_steps: 800
+random_select_patch_num: 1
+logging_steps: 1
+num_train_epochs: 8
+run_name: SPaTS-2B-SFT
+wandb_project: SPaTS
+wandb_group: SFT
+data_seed: 42
+save_steps: 1200
+learning_rate: 4.0e-5
+max_grad_norm: 40.0
+report_to: none  # change to wandb after `wandb login`
+deepspeed: src/SPaTS/local_scripts/zero2.json
+bf16: true

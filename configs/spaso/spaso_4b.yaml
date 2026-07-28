@@ -1,0 +1,30 @@
+# Stage 2 — GRPO (4B). Requires local output of sft_4b.yaml.
+stage: pt
+task: spot
+dataset_root: data/SPaTS
+datasets: icdar2015
+gt_type: absolute
+model_name_or_path: checkpoints/SPaTS-4B-SFT
+output_dir: checkpoints/SPaTS-4B-GRPO
+resume_from_checkpoint: true
+learning_rate: 1.0e-6
+gradient_checkpointing: true
+dtype: bfloat16
+max_completion_length: 1024
+log_completions: true
+logging_steps: 1
+num_train_epochs: 40
+run_name: SPaTS-4B-GRPO
+wandb_project: SPaTS
+wandb_group: SPaSO
+data_seed: 42
+save_steps: 200
+report_to: none  # change to wandb after `wandb login`
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 4
+num_generations: 4
+random_select_patch_num: 1
+enable_visual_loss: true
+freeze_vision_modules: true
+use_reward_masks: false
+temperature: 1.0
