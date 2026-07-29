@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# Patch-Enhanced Decoder (point / bbox / bezier / score).
+
 import os
 import copy 
 import deepspeed
@@ -11,9 +15,6 @@ from transformers.models.qwen3_vl.modeling_qwen3_vl import (
 )
 from SPaTS.utils.flash_attn_patch import flash_attn_varlen_func, apply_rotary_emb
 
-# =============================================================================
-# [Backbone Module] Attention Mechanism (Keep Standard)
-# =============================================================================
 
 class PEDFlashAttention2(nn.Module):
     def __init__(self, dim: int, num_heads: int = 16, dtype=torch.bfloat16) -> None:
@@ -62,7 +63,6 @@ class PEDFlashAttention2(nn.Module):
         max_seqlen_q = (query_cu_seqlens[1:] - query_cu_seqlens[:-1]).max().item()
         max_seqlen_k = (key_cu_seqlens[1:] - key_cu_seqlens[:-1]).max().item()
         
-        # Flash Attention Call
         _q = q.to(torch.bfloat16)
         _k = k.to(torch.bfloat16)
         _v = v.to(torch.bfloat16)
@@ -82,9 +82,6 @@ PED_VISION_ATTENTION_CLASSES = {
     "flash_attention_2": PEDFlashAttention2,
 }
 
-# =============================================================================
-# [Backbone Module] Decoder Block (Keep Standard)
-# =============================================================================
 
 class PatchEnhancedDecoderBlock(nn.Module):
     def __init__(self, config, attn_implementation: str = "sdpa", update_memory: bool = False, dtype=torch.bfloat16, eps: float = 1e-6) -> None:
@@ -124,19 +121,15 @@ class PatchEnhancedDecoderBlock(nn.Module):
         query_pos: torch.Tensor,
         memory_pos: torch.Tensor,
     ) -> torch.Tensor:
-        # Self Attention
         query_norm = self.norm1(query)
         query = query + self.self_attn(query_norm, query_norm, query_cu_seqlens, query_cu_seqlens, query_pos, query_pos, (False, False))
 
-        # Cross Attention (Query -> Image)
         query_norm = self.norm2(query)
         mem_norm = self.norm3(memory)
         query = query + self.cross_attn_query_to_image(query_norm, mem_norm, query_cu_seqlens, memory_cu_seqlens, query_pos, memory_pos, (False, True))
 
-        # MLP
         query = query + self.mlp(self.norm4(query))
 
-        # Update Memory (Optional)
         if self.update_memory:
             query_norm = self.norm5(query)
             memory_norm = self.norm6(memory)
@@ -146,45 +139,34 @@ class PatchEnhancedDecoderBlock(nn.Module):
         else:
             return query
 
-# =============================================================================
-# Optional geometry feature interaction
-# =============================================================================
 
 class GeometricInteractionModule(nn.Module):
     def __init__(self, hidden_size, eps=1e-6, dtype=torch.bfloat16):
         super().__init__()
         self.eps = eps
 
-        # Projections
         self.point_to_box = nn.Linear(hidden_size, hidden_size)
         self.box_to_curve = nn.Linear(hidden_size, hidden_size)
         self.point_to_curve = nn.Linear(hidden_size, hidden_size)
 
-        # Normalization with adjusted eps
         self.norm_box = RMSNorm(hidden_size, eps=self.eps)
         self.norm_curve = RMSNorm(hidden_size, eps=self.eps)
         self.norm_point = RMSNorm(hidden_size, eps=self.eps)
         self.norm_score = RMSNorm(hidden_size, eps=self.eps)
 
     def forward(self, point_feat, box_feat, curve_feat, score_feat):
-        # Point -> Box
         p2b = self.point_to_box(point_feat)
         box_feat = self.norm_box(box_feat + p2b)
 
-        # Point -> Curve and Box -> Curve
         p2c = self.point_to_curve(point_feat)
         b2c = self.box_to_curve(box_feat)
         curve_feat = self.norm_curve(curve_feat + p2c + b2c)
 
-        # Point identity
         point_feat = self.norm_point(point_feat)
         score_feat = self.norm_score(score_feat)
 
         return point_feat, box_feat, curve_feat, score_feat
 
-# =============================================================================
-# [Main Decoder] SPaTS Decoder with Vector Output
-# =============================================================================
 
 class PatchEnhancedDecoder(nn.Module):
     def __init__(self, config, dtype):
@@ -194,13 +176,10 @@ class PatchEnhancedDecoder(nn.Module):
         self.dtype = dtype
         self.eps = 1e-4
 
-        # Visual Prompt Embedding
         self.vp_embedding = nn.Embedding(1, config['hidden_size']).to(dtype=self.dtype)
 
-        # Task Tokens: Bbox [0], Point [1], Curve [2], Score [3]
-        self.task_tokens = nn.Embedding(4, config['hidden_size']).to(dtype=self.dtype)
+        self.task_tokens = nn.Embedding(4, config['hidden_size']).to(dtype=self.dtype)  # bbox, point, curve, score
 
-        # Input Projection
         self.input_projection = nn.Sequential(
             RMSNorm(config['llm_hidden_state'], eps=self.eps),
             nn.Linear(config['llm_hidden_state'], config['hidden_size']),
@@ -211,17 +190,14 @@ class PatchEnhancedDecoder(nn.Module):
         self.spatial_merge_size = config['spatial_merge_size']
         self.patch_size = config['patch_size']
         
-        # --- Transformer Backbones ---
         self.low_res_transformer = PatchEnhancedDecoderBlock(config, config['attn_implementation'], update_memory=True, dtype=self.dtype, eps=self.eps)
         self.high_res_transformer1 = PatchEnhancedDecoderBlock(config, config['attn_implementation'], update_memory=True, dtype=self.dtype, eps=self.eps)
         self.high_res_transformer2 = PatchEnhancedDecoderBlock(config, config['attn_implementation'], update_memory=False, dtype=self.dtype, eps=self.eps)
         self.high_res_norm = RMSNorm(config['hidden_size'], eps=self.eps)
 
-        # --- Optional geometry interaction ---
         if config.get('use_geometry_interaction', True):
             self.geometry_interaction = GeometricInteractionModule(config['hidden_size'], eps=self.eps, dtype=self.dtype)
 
-        # --- Prediction Heads ---
         def build_head(out_dim):
             return nn.Sequential(
                 nn.Linear(config['hidden_size'], config['hidden_size']),
@@ -241,9 +217,6 @@ class PatchEnhancedDecoder(nn.Module):
 
 
     def _forward(self, object_feat, cu_low_res_feats, cu_high_res_feats, visual_pe, cu_patch, obj_image_grid_thws, device):
-        # ------------------------------------------------------------------
-        # 1. Preprocessing & Input Construction
-        # ------------------------------------------------------------------
         vp_num_into_obj = [i.shape[0] for i in object_feat]
         max_vp_num_into_obj = max(vp_num_into_obj)
         num_object = object_feat.shape[0]
@@ -263,29 +236,21 @@ class PatchEnhancedDecoder(nn.Module):
             query_attn_mask[obj_idx, :num_task_tokens + obj_num] = 1
             acc_obj_num += obj_num
 
-        cu_query = torch.cat(cu_query, dim=0) 
+        cu_query = torch.cat(cu_query, dim=0)
 
-        # [正确] 这里生成的 query_cu_seqlens 已经是 (N+1) 的形状，以 0 开头
         query_cu_seqlens = torch.nn.functional.pad(
             query_attn_mask.sum(dim=-1).cumsum(dim=-1), (1, 0), 'constant', 0
         ).to(torch.int32)
-        
-        # ------------------------------------------------------------------
-        # 2. Image Feature Preparation (Low Res)
-        # ------------------------------------------------------------------
-        # 此时传入的 cu_patch 已经被外层方法确保包含了开头的 0，形状严格为 (batch_size + 1)
+
         low_res_feats_cu_seqlens = (cu_patch // self.spatial_merge_size**2).to(torch.int32)
         cu_low_res_feats = self.input_projection(cu_low_res_feats)
         visual_pe_d = visual_pe[0].shape[-1]
-        
+
         low_res_visual_pe = (
             visual_pe[0].reshape(-1, self.spatial_merge_size**2, visual_pe_d)[:, 0, :], 
             visual_pe[1].reshape(-1, self.spatial_merge_size**2, visual_pe_d)[:, 0, :]
         )
 
-        # ------------------------------------------------------------------
-        # 3. Transformer Processing
-        # ------------------------------------------------------------------
         output = cu_query
         output, cu_low_res_feats = self.low_res_transformer(
             output, cu_low_res_feats,
@@ -310,9 +275,6 @@ class PatchEnhancedDecoder(nn.Module):
             cu_query, high_res_visual_pe
         )
 
-        # ------------------------------------------------------------------
-        # 4. Token Extraction & Hierarchical Interaction
-        # ------------------------------------------------------------------
         output_in_batch = torch.zeros(
             (num_object, max_vp_num_into_obj + num_task_tokens, self.config['hidden_size']), 
             dtype=output.dtype
@@ -327,9 +289,6 @@ class PatchEnhancedDecoder(nn.Module):
         if self.config.get('use_geometry_interaction', True):
             point_feat, bbox_feat, curve_feat, score_feat = self.geometry_interaction(point_feat, bbox_feat, curve_feat, score_feat)
 
-        # ------------------------------------------------------------------
-        # 5. Final Regression / Classification
-        # ------------------------------------------------------------------
         pred_points = self.point_head(point_feat)
         pred_boxes = self.bbox_head(bbox_feat)
         pred_bezier = self.bezier_head(curve_feat).reshape(num_object, 8, 2)
@@ -347,21 +306,16 @@ class PatchEnhancedDecoder(nn.Module):
         obj_image_grid_thws,
         device
     ):
-        """
-        分批处理objects以避免Flash Attention的batch size限制
-        使用 self.decode_batch_size 来控制批次大小
-        """
         decode_batch_size = self.decode_batch_size
         num_objects = object_feat.shape[0]
 
-        # 如果objects数量小于等于批次大小或未设置分批，直接处理
         if decode_batch_size <= 0 or num_objects <= decode_batch_size:
-            # [关键修复 1]: 确保传入直通逻辑的 cu_patch 包含开头的 0，满足 (batch_size + 1) 形状
+            # FA cu_seqlens must start with 0
             if len(cu_patch) == num_objects:
                 padded_cu_patch = torch.nn.functional.pad(cu_patch, (1, 0), 'constant', 0).to(torch.int32)
             else:
                 padded_cu_patch = cu_patch.to(torch.int32)
-                
+
             return self._forward(
                 object_feat, cu_low_res_feats, cu_high_res_feats,
                 visual_pe, padded_cu_patch, obj_image_grid_thws, device
@@ -384,10 +338,8 @@ class PatchEnhancedDecoder(nn.Module):
             start_patch = cu_patch[start_idx - 1] if start_idx > 0 else 0
             end_patch = cu_patch[end_idx - 1]
 
-            # 提取当前批次的相对偏移
             batch_cu_patch_subset = cu_patch[start_idx:end_idx] - start_patch
-            
-            # [关键修复 2]: 显式给切片后的 batch_cu_patch 头部补 0，确保 Flash Attention 不报错
+
             batch_cu_patch = torch.nn.functional.pad(batch_cu_patch_subset, (1, 0), 'constant', 0).to(torch.int32)
 
             batch_low_res_start = start_patch // self.spatial_merge_size**2

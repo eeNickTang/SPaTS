@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# SPaTS: Qwen3-VL + PED for scene-text spotting.
+
 import os
 import inspect
 import warnings
@@ -9,7 +13,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.distributed as dist
 from torch.nn import CrossEntropyLoss
-
 
 from dataclasses import dataclass
 from transformers.cache_utils import Cache
@@ -31,8 +34,6 @@ except ImportError:
     # Define a fallback function if it doesn't exist in your transformers version
     def is_torchdynamo_compiling():
         return False
-
-
 
 @dataclass
 class CustomGenerateEncoderDecoderOutput(GenerateEncoderDecoderOutput):
@@ -148,7 +149,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         decode_batch_size = getattr(config, 'decode_batch_size', 10000)
         self.decode_batch_size = decode_batch_size
 
-
         # Get target dtype from config instead of self.dtype (which may be float32 from checkpoint)
         target_dtype = getattr(config, 'torch_dtype', None)
         if target_dtype is None:
@@ -186,7 +186,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             
         return out
 
-
     def forward_main(
         self,
         input_ids: torch.LongTensor = None,
@@ -221,54 +220,16 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
 
         vocab_size = self.config.text_config.vocab_size
 
-        # Quick reference for common tensor shapes used below:
-        # - `input_ids`: (batch, seq_len)  -- token ids including special `image_token_id` positions
-        # - `inputs_embeds`: (batch, seq_len, D) -- token embeddings after indexing or projection
-        # - `pixel_values`: (N_images, C, H, W) -- raw images passed to visual encoder
-        # - `image_embeds`: (N_img_tokens, D_v) -- flattened visual features from visual backbone
-        # - `high_res_image_embeds`: (N_high_res_tokens, D_v_high) -- higher-resolution visual features (if produced)
-        # - `visual_pe`: tuple(pos_cos, pos_sin) or similar positional embeddings aligned to image tokens
-        # - `extended_embed_tokens`: (vocab_size + n_image_prototypes, D) -- LM token table extended by image prototypes
-        # - `logits`: (batch, seq_len, V_total) where V_total = vocab_size + n_image_prototypes
-        # - `position_ids`: often shaped (3, batch, seq_len) for RoPE-aware modules in this codebase
-        # - `past_key_values`: nested tuple used by HF transformer caches; shapes vary per-layer but represent
-        #    (batch, num_heads, seq_len_cached, head_dim) per key/value component
-
-        # Build `inputs_embeds` when not directly supplied. Three main branches:
-        # 1) `pixel_values` provided -> run visual encoder to get image features
-        # 2) `past_image_embeds` provided (cached) -> reuse previous image features
-        # 3) neither -> use token embeddings from `input_ids`
         image_mask = None
         video_mask = None
         
         deepstack_feature_lists = None
         visual_pos_masks = None
         if inputs_embeds is None:
-            # Branch explanation and shapes:
-            # - When `pixel_values` is supplied: we run the visual encoder which returns
-            #   `image_embeds` (flattened, N_img_tokens x D_v), `high_res_image_embeds` (N_high_res x D_v_high)
-            #   and `visual_pe` (positional embeddings aligned to image token ordering).
-            #   `image_prototypes` are then produced (N_img_prototypes, D) and concatenated to the LM's
-            #   embedding table to create `extended_embed_tokens` of shape (vocab_size + N_img_prototypes, D).
-            #   `input_ids` must index into this extended table; after indexing, `inputs_embeds` has shape
-            #   (batch, seq_len, D). Positions corresponding to `image_token_id` are identified by
-            #   `(input_ids == self.config.image_token_id)` and replaced with entries from `image_embeds` via
-            #   a masked scatter. This ensures the LM receives visual features in the token stream.
-            
-            
-            
             if pixel_values is not None:
-                # `pixel_values` expected shape: (N_images, C, H, W) or batched video tensor
                 pixel_values = pixel_values.type(self.visual.dtype)
-                # `self.visual` returns:
-                # - image_embeds: flattened image feature vectors, shape (N_img_tokens, D)
-                # - high_res_image_embeds: possibly higher-resolution features (M, D_v)
-                # - visual_pe: positional embeddings for image tokens (tuple)
                 image_embeds, deepstack_feature_lists, high_res_image_embeds, visual_pe = self.model.get_image_features(pixel_values, image_grid_thw=image_grid_thw)
                 image_embeds = torch.cat(image_embeds, dim=0)
-                # `image_embeds` shape: (total_image_tokens_across_batch, D_v)
-                # `high_res_image_embeds` shape: (total_high_res_tokens, D_v_high) -- used for finer-grain tasks
-                # `visual_pe`: tuple(tensor_cos, tensor_sin) each shaped (total_image_tokens_across_batch, D_pe)
 
                 # Use raw image embeddings as prototypes (no extra projection)
                 # dynamic embedding
@@ -281,53 +242,34 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 # scaled prototype vectors
                 image_prototypes = self.dea(image_prototypes)
 
-                # `embed_tokens` shape: (vocab_size, D)
                 embed_tokens = self.language_model.embed_tokens.weight
-                # Concatenate image prototype vectors to token embeddings to form a unified embedding table
-                # `extended_embed_tokens` shape: (vocab_size + n_image_prototypes, D)
                 extended_embed_tokens = torch.cat([embed_tokens, image_prototypes], dim=0)
 
                 # `logit_mask` controls which logits are valid per-sample.
-                # Shape: (batch_size_images, vocab_size + n_image_prototypes)
                 logit_mask = extended_embed_tokens.new_zeros((image_grid_thw.shape[0], extended_embed_tokens.shape[0]), dtype=torch.bool)
                 logit_mask[:, :vocab_size] = True
 
-                # `patch_nums` computes cumulative numbers of patch-groups per image in the batch.
-                # image_grid_thw[:,1]*image_grid_thw[:,2] gives number of patches per image.
                 patch_nums = torch.nn.functional.pad((image_grid_thw[:, 1] * image_grid_thw[:, 2] // (self.config.vision_config.spatial_merge_size ** 2)).cumsum(dim=0), (1, 0), value=0).to(torch.long)
                 for idx, pn in enumerate(patch_nums[:-1]):
                     logit_mask[idx, vocab_size+pn:vocab_size+patch_nums[idx+1]] = True
                 
-                # `input_ids` contains indices into `extended_embed_tokens`.
-                # After indexing: `inputs_embeds` shape: (batch, seq_len, D)
                 assert input_ids.max() < extended_embed_tokens.shape[0]
                 inputs_embeds = extended_embed_tokens[input_ids]
 
-                # Count how many image token positions are present in input_ids (total count across batch)
                 n_image_tokens = (input_ids == self.config.image_token_id).sum().item()
-                # Number of image features extracted from visual backbone
                 n_image_features = image_embeds.shape[0]
                 if n_image_tokens != n_image_features:
                     raise ValueError(
                         f"Image features and image tokens do not match: tokens: {n_image_tokens}, features {n_image_features}"
                     )
-                # `image_mask` selects positions in `inputs_embeds` that correspond to image tokens
-                # - shape before expand: (batch, seq_len)
-                # - after `.unsqueeze(-1).expand_as(inputs_embeds)`: (batch, seq_len, D)
                 image_mask = (
                     (input_ids == self.config.image_token_id)
                     .unsqueeze(-1)
                     .expand_as(inputs_embeds)
                     .to(inputs_embeds.device)
                 )
-                # Broadcast and insert image_embeds into the selected positions of inputs_embeds
-                # `image_embeds` must be reshaped/broadcastable to the selected masked positions; after
-                # masked_scatter, `inputs_embeds` holds a mix of token embeddings and image features.
                 image_embeds = image_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
                 inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
-                
-                # After `masked_scatter`, `inputs_embeds` still has shape (batch, seq_len, D)
-                # but contains visual feature vectors at positions where `image_token_id` was present.
 
             elif past_image_embeds is not None:
                 image_prototypes = past_image_embeds.detach()
@@ -344,8 +286,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 
 
             if pixel_values_videos is not None:
-                # Video branch: similar contract as images but using `video_token_id` positions.
-                # `video_embeds` shape: (total_video_tokens, D_v)
                 pixel_values_videos = pixel_values_videos.type(self.visual.get_dtype())
                 video_embeds = self.visual(pixel_values_videos, grid_thw=video_grid_thw)
                 n_video_tokens = (input_ids == self.config.video_token_id).sum().item()
@@ -363,12 +303,9 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 video_embeds = video_embeds.to(inputs_embeds.device, inputs_embeds.dtype)
                 inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
 
-            # Move attention_mask to same device as embeddings if provided
             if attention_mask is not None:
                 attention_mask = attention_mask.to(inputs_embeds.device)
 
-        # Compute position ids and RoPE deltas when possible. This code path handles typical 2D seq attention masks.
-        # `position_ids` used by decoder: expected shape often (3, batch, seq_len) later in code after `unsqueeze/expand`.
         if position_ids is None and (attention_mask is None or attention_mask.ndim == 2):
             # calculate RoPE index once per generation in the pre-fill stage only
             if (
@@ -390,7 +327,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 if cache_position is not None:  # otherwise `deltas` is an int `0`
                     delta = delta.repeat_interleave(batch_size // delta.shape[0], dim=0)
                     delta = delta.to(position_ids.device)
-                # After adding delta, expand into shape (3, batch, seq_len) expected by some RoPE-aware modules
                 position_ids = position_ids.add(delta)
                 position_ids = position_ids.unsqueeze(0).expand(3, -1, -1)
 
@@ -400,8 +336,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             visual_pos_masks = image_mask
             deepstack_visual_embeds = deepstack_feature_lists
 
-
-        # Forward pass through the base LLM model. Expect `outputs[0]` to be hidden states with shape
         # (batch, seq_len, D). Other entries in `outputs` include caches, attentions, etc.
         outputs = self.language_model(
             input_ids=None,
@@ -417,10 +351,8 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             deepstack_visual_embeds=deepstack_visual_embeds,
             visual_pos_masks=visual_pos_masks,
         )
-        # `hidden_states` shape: (batch, seq_len, D)
         last_hidden_states = outputs.last_hidden_state
         # Compute token logits by matrix-multiplying hidden states with embedding/lm weights:
-        # - If `image_prototypes` appended, expand weight matrix accordingly to include image prototypes
         
         
         if image_prototypes is not None:
@@ -436,21 +368,15 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         
         
         # Apply `logit_mask` to invalidate logits that correspond to out-of-range prototype indices.
-        # `logit_mask` shape: (batch_images, vocab_plus_prototypes)
-        # Expand to (batch, seq_len, vocab_plus_prototypes) to match `logits` shape before masking.
         logits.masked_fill_((~logit_mask[:, None, :]).expand(-1, logits.shape[1], -1), float("-inf"))
 
         loss = None
         # Compute cross-entropy loss if `labels` provided. Shapes:
-        # - logits: (batch, seq_len, V)
-        # - labels: (batch, seq_len)
         if labels is not None:
             # Upcast to float if we need to compute the loss to avoid potential precision issues
             logits = logits.float()
             # Shift so that tokens < n predict n
             # Shift for next-token prediction: predict token t given tokens < t
-            # - `shift_logits` shape: (batch, seq_len-1, V)
-            # - `shift_labels` shape: (batch, seq_len-1)
             shift_logits = logits[..., :-1, :].contiguous()
             shift_labels = labels[..., 1:].contiguous()
             # Flatten the tokens
@@ -468,9 +394,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         if logits.isnan().any():
             print("data error: logits has nan values")
 
-        # Package decoder outputs into the standard HF output dataclass. `ret` contains tensors like:
-        # - logits: (batch, seq_len, V)
-        # - past_key_values: cache structure used for faster decoding
         if past_image_embeds is not None:
             ret = SPaTSForwardMainOutput(
                 loss=loss,
@@ -518,7 +441,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         visual_pes,
     ):
         # `vl_decode` handles visual-language decoding for object-level proposals.
-        # - `object_vp_feats`: list of lists, each inner list contains object visual-prototype features for a sample
         # Flatten per-sample lists into a single list for processing
         cu_object_vp_feat = sum(object_vp_feats, [])
         cu_object_text_feat = sum(object_text_feats, [])
@@ -533,13 +455,10 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             obj_image_grid_thws = []
 
             # Iterate samples and gather per-object visual features:
-            # - `this_sample_patch_num` is total patches for this sample
             for sample_idx, (object_vp_feat, image_grid_thw) in enumerate(zip(object_vp_feats, image_grid_thws)):
                 this_sample_patch_num = image_grid_thw.cumprod(dim=-1)[-1].item()
 
                 # Slicing low/high res features for this sample from concatenated `*_image_embeds`
-                # - low_res_image_feats shape: (patches_for_sample/4, D)
-                # - high_res_image_feats shape: (patches_for_sample, D_v)
                 low_res_image_feats = low_res_image_embeds[patch_offset // 4  : (patch_offset + this_sample_patch_num) // 4]
                 high_res_image_feats = high_res_image_embeds[patch_offset : patch_offset + this_sample_patch_num]
                 visual_pe = (visual_pes[0][patch_offset : patch_offset + this_sample_patch_num], visual_pes[1][patch_offset : patch_offset + this_sample_patch_num])
@@ -554,11 +473,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 patch_offset += this_sample_patch_num
                 obj_image_grid_thws.extend([image_grid_thw] * len(object_vp_feat))
             
-            # Concatenate per-object tensors into batch-like arrays for decoder input
-            # - cu_patch: cumulative patch counts per object (padded)
-            # - cu_low_res_feats: (N_objects, D)
-            # - cu_high_res_feats: (N_objects, D_v)
-            # - cu_visual_pe: tuple of (N_objects, D_pe)
             cu_patch = torch.nn.functional.pad(torch.Tensor(cu_patch).to(self.device).cumsum(dim=0), (1, 0), 'constant', 0).to(torch.int32)
             cu_low_res_feats = torch.cat(cu_low_res_feats, dim=0)
             cu_high_res_feats = torch.cat(cu_high_res_feats, dim=0)
@@ -577,31 +491,19 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             cu_patch = torch.Tensor([0, self.config.vision_config.spatial_merge_size ** 2]).to(self.device).to(torch.int32)
             obj_image_grid_thws = torch.Tensor([[1, 2, 2]]).to(self.device).to(torch.int64)
 
-        # Pass assembled per-object visual features into the visual-language decoder.
-        # Expected outputs:
-        # - bbox_output: (N_objects, 4)
-        # - point_output: (N_objects, 1)
-        # - bezier_output: (N_objects, 8, 2)
-        # - score_output: (N_objects, 1)
         cu_object_vp_feat = torch.stack(cu_object_vp_feat, dim=0)
         cu_object_text_feat = torch.stack(cu_object_text_feat, dim=0)
         
-        # fuse visual prototype features and text features for each object into a single representation for decoding
-        # - cu_object_vp_feat shape: (N_objects, N_vrts, D)
-        # - cu_object_text_feat shape: (N_objects, N_vrts, D)
         if self.use_minivp:
             cu_object_feat = torch.cat([cu_object_vp_feat, cu_object_text_feat], dim=1)
         else:
             cu_object_feat = cu_object_text_feat
 
-        # 分批处理以避免 Flash Attention 限制
         if self.decode_batch_size > 0 and cu_object_feat.shape[0] > self.decode_batch_size:
-            # 分批处理
             point_output, bbox_output, bezier_output, score_output = self.ped.forward_batched(
                 cu_object_feat, cu_low_res_feats, cu_high_res_feats, cu_visual_pe, cu_patch, obj_image_grid_thws, self.device
             )
         else:
-            # 单批次处理
             point_output, bbox_output, bezier_output, score_output = self.ped(cu_object_feat, cu_low_res_feats, cu_high_res_feats, cu_visual_pe, cu_patch, obj_image_grid_thws, self.device)
 
         if true_value:
@@ -612,7 +514,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                 pred_scores=score_output,
                 sample_idx=cu_sample_idx,
             )
-        # If no objects were detected, return empty tensors
         else:
             ret =  SPaTSVisionDecodeOutput(
                 pred_boxes=torch.zeros((0, 4)).to(self.device).to(self.dtype),
@@ -661,8 +562,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         kwargs_has_attention_mask = model_kwargs.get("attention_mask", None) is not None
 
         # 3. Define model inputs
-        # `_prepare_model_inputs` returns a canonical `inputs_tensor` for generation.
-        # - `inputs_tensor` shape for token inputs: (batch, seq_len)
         inputs_tensor, model_input_name, model_kwargs = self._prepare_model_inputs(
             inputs, generation_config.bos_token_id, model_kwargs
         )
@@ -674,7 +573,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         # decoder-only models must use left-padding for batched generation.
         if not self.config.is_encoder_decoder and not is_torchdynamo_compiling():
             # If `input_ids` was given, check if the last id in any sequence is `pad_token_id`
-            # Note: If using, `inputs_embeds` this check does not work, because we want to be more hands-off.
             if (
                 generation_config._pad_token_tensor is not None
                 and batch_size > 1
@@ -746,10 +644,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
 
         self._validate_generated_length(generation_config, input_ids_length, has_default_max_length)
 
-        # 7. Prepare the cache (past_key_values). This sets up tensors used for fast incremental decoding.
-        # - `model_kwargs` may be updated in place with a cache as defined by the parameters in `generation_config`.
-        # - different models have a different cache name expected by the model (default = "past_key_values")
-        # - `max_length`, prepared above, is used to determine the maximum cache length
         max_cache_length = generation_config.max_length - 1
         if (
             inputs_tensor.shape[1] != input_ids_length
@@ -853,14 +747,7 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         do_sample = generation_config.do_sample
 
         # Notes on `model_kwargs` and cached fields (common keys you may see here):
-        # - "encoder_outputs": dict with keys 'last_hidden_state' (B, L_enc, D) and optionally 'attentions'/'hidden_states'
-        # - "past_key_values": cache structure holding attention keys/values for each layer used for fast autoregression
-        #      Typical shape/structure: tuple(layer_count, 2, batch, num_heads, seq_len_cached, head_dim)
-        # - "past_image_embeds": FloatTensor with image prototype vectors concatenated to tokenizer embeddings (N_img_prototypes, D)
-        # - "past_logit_mask": BoolTensor mask (batch, V_plus_prototypes) indicating valid logits per-sample
-        # - "past_high_res_image_embeds": high-res features (N_img_tokens, D_v) used for reconstruction/verification
-        # - "past_visual_pe": tuple of positional embeddings for visual tokens; structure mirrors visual encoder outputs
-        # These cached tensors are carried forward between iterations to avoid re-running expensive visual encoders.
+        # cache visual features across decode steps
         # init attention / hidden states / scores tuples
         scores = () if (return_dict_in_generate and output_scores) else None
         raw_logits = () if (return_dict_in_generate and output_logits) else None
@@ -905,15 +792,8 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
             model_inputs.update({'past_high_res_image_embeds': model_kwargs['past_high_res_image_embeds']} if 'past_high_res_image_embeds' in model_kwargs else {})
             model_inputs.update({'past_visual_pe': model_kwargs['past_visual_pe']} if 'past_visual_pe' in model_kwargs else {})
             # At this point `model_inputs` will commonly contain:
-            # - "input_ids" (batch, cur_seq_len) or "inputs_embeds" (batch, cur_seq_len, D)
-            # - "past_key_values": cache used by the transformer (may be a Cache wrapper)
-            # - "past_image_embeds" / "past_high_res_image_embeds" / "past_visual_pe": visual tensors when images are used
-            # - optional control flags like "output_attentions"/"output_hidden_states"
             # The model should accept these and return a dataclass with fields such as `logits`, `past_key_values`, and
             # optionally `past_image_embeds` etc. Shapes to expect from a forward call:
-            # - outputs.logits: (batch, cur_seq_len, V_total) where V_total = vocab_size + n_image_prototypes
-            # - outputs.past_key_values: cached tuples enabling incremental decoding
-            # - outputs.past_image_embeds: (n_image_prototypes, D) when provided by the model
             
             # prepare variable output controls (note: some models won't accept all output controls)
             model_inputs.update({"output_attentions": output_attentions} if output_attentions else {})
@@ -948,7 +828,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
 
             # Clone is needed to avoid keeping a hanging ref to outputs.logits which may be very large for first iteration
             # (the clone itself is always small)
-            # `outputs.logits` shape: (batch, seq_len, V); we only need last token logits: (batch, V)
             next_token_logits = outputs.logits[:, -1, :].clone().float()
             next_token_logits = next_token_logits.to(input_ids.device)
 
@@ -1004,14 +883,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
         
         if return_dict_in_generate:
             if self.config.is_encoder_decoder:
-                # Return dataclass for encoder-decoder generation. Fields and typical shapes:
-                # - sequences: (batch, generated_seq_len)
-                # - scores: tuple of tensors each (batch, V) for each generated step (if `output_scores`)
-                # - logits: tuple of raw logits per generated step (if `output_logits`)
-                # - encoder_attentions / encoder_hidden_states: as produced by encoder (if requested)
-                # - decoder_attentions / decoder_hidden_states: tuples of per-step attention/state outputs (if requested)
-                # - past_key_values: cached keys/values representing history for fast decoding
-                # - past_image_embeds / past_logit_mask / past_high_res_image_embeds / past_visual_pe: visual caches when applicable
                 return CustomGenerateEncoderDecoderOutput(
                     sequences=input_ids,
                     scores=scores,
@@ -1029,7 +900,6 @@ class SPaTSForConditionalGeneration(Qwen3VLForConditionalGeneration):
                     past_visual_pe=model_kwargs.get("past_visual_pe"),
                 )
             else:
-                # Return dataclass for decoder-only models. Fields mirror the encoder-decoder output except encoder side fields
                 # and may include visual cache fields when generation involved images.
                 return SPaTSGenerateDecoderOnlyOutput(
                     sequences=input_ids,

@@ -1,14 +1,13 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# Qwen3-VL / DeepSpeed monkey patches required by SPaTS (RoPE dtype, ZeRO-3 visual sync, high-res feats).
+
 import torch
 from typing import Tuple, Optional, List, Union, Any
 from torch.nn import CrossEntropyLoss
 import torch.nn as nn
 import torch.nn.functional as F
 
-# ----------------------------------------------------------------------
-# IMPORT SECTION
-# 请根据你实际的文件存放位置调整 import
-# 如果是本地文件 modular_qwen3_vl.py，可能需要类似 from .modular_qwen3_vl import ...
-# ----------------------------------------------------------------------
 from transformers import Cache
 
 from transformers.models.qwen3_vl.modeling_qwen3_vl import (
@@ -22,16 +21,12 @@ from transformers.models.qwen3_vl.modeling_qwen3_vl import (
     is_torchdynamo_compiling,
     Unpack
 )
-# 获取必要的 Utils
 from transformers.modeling_flash_attention_utils import FlashAttentionKwargs
 
 
 from deepspeed.utils import logger
 
-# ==============================================================================
-# 1. Flash Attention Bug Fix
-# 确保在进入 Flash Attn 算子前，Rotary Embedding 是 Float32 类型
-# ==============================================================================
+
 def qwen3_vision_attn_forward_patched(
     self,
     hidden_states: torch.Tensor,
@@ -41,32 +36,23 @@ def qwen3_vision_attn_forward_patched(
     **kwargs,
 ) -> torch.Tensor:
     seq_length = hidden_states.shape[0]
-    # Qwen3: qkv projection
     query_states, key_states, value_states = (
         self.qkv(hidden_states).reshape(seq_length, 3, self.num_heads, -1).permute(1, 0, 2, 3).unbind(0)
     )
-    
-    # --- PATCH START: 强制类型转换 ---
+
+    # float32 RoPE before flash-attn
     if position_embeddings is not None:
         cos, sin = position_embeddings
         cos = cos.to(torch.float32)
         sin = sin.to(torch.float32)
         position_embeddings = (cos, sin)
-    # --- PATCH END ---
 
-    # Qwen3: Apply Rotary
-    # 注意：源码中的 apply_rotary_pos_emb_vision 内部也有 float() 转换，这里是双重保险
     query_states, key_states = apply_rotary_pos_emb_vision(query_states, key_states, cos, sin)
 
     query_states = query_states.transpose(0, 1).unsqueeze(0)
     key_states = key_states.transpose(0, 1).unsqueeze(0)
     value_states = value_states.transpose(0, 1).unsqueeze(0)
 
-    # ... (后续逻辑保持源码原样，主要是调用 flash_attn_varlen_func 或 eager)
-    # 为了简化 patch，我们调用原始类中定义的 attention_interface
-    # 如果源码依赖 self.config._attn_implementation，我们需要重新获取 interface
-    
-    # 简单的做法：直接复制源码的后半部分
     from transformers.models.qwen3_vl.modular_qwen3_vl import ALL_ATTENTION_FUNCTIONS, eager_attention_forward
     attention_interface = eager_attention_forward
     if self.config._attn_implementation != "eager":
@@ -90,7 +76,6 @@ def qwen3_vision_attn_forward_patched(
             **kwargs,
         )
     else:
-        # SDPA or Eager
         lengths = cu_seqlens[1:] - cu_seqlens[:-1]
         splits = [
             torch.split(tensor, lengths.tolist(), dim=2) for tensor in (query_states, key_states, value_states)
@@ -122,7 +107,6 @@ def qwen3_text_decoder_layer_forward_patched(
     
     residual = hidden_states
     hidden_states = self.input_layernorm(hidden_states)
-    # Self Attention
     hidden_states, attention = self.self_attn(
         hidden_states=hidden_states,
         attention_mask=attention_mask,
@@ -135,7 +119,6 @@ def qwen3_text_decoder_layer_forward_patched(
     )
     hidden_states = residual + hidden_states
 
-    # Fully Connected
     residual = hidden_states
     hidden_states = self.post_attention_layernorm(hidden_states)
     hidden_states = self.mlp(hidden_states)
@@ -143,16 +126,12 @@ def qwen3_text_decoder_layer_forward_patched(
     return hidden_states, attention
 
 
-# ==============================================================================
-# 2. DeepSpeed Zero3 Hang Fix (Process Pending)
-# 修复部分 GPU 无图片数据导致 Visual Encoder 参数不同步的问题
-# ==============================================================================
 def qwen3_model_forward_patched(
     self,
     input_ids: torch.LongTensor = None,
     attention_mask: Optional[torch.Tensor] = None,
     position_ids: Optional[torch.LongTensor] = None,
-    past_key_values: Optional[Any] = None, # Type hint simplified
+    past_key_values: Optional[Any] = None,
     inputs_embeds: Optional[torch.FloatTensor] = None,
     pixel_values: Optional[torch.Tensor] = None,
     pixel_values_videos: Optional[torch.FloatTensor] = None,
@@ -171,8 +150,6 @@ def qwen3_model_forward_patched(
     image_mask = None
     video_mask = None
 
-    # --- PATCH START: DeepSpeed Zero3 Synchronization ---
-    # 检查全局是否有图像
     has_images_global = False
     if pixel_values is not None:
         has_images_local = torch.tensor(1, device=inputs_embeds.device)
@@ -183,7 +160,6 @@ def qwen3_model_forward_patched(
 
     if has_images_global:
         if pixel_values is not None:
-            # 正常处理
             image_embeds, deepstack_image_embeds = self.get_image_features(pixel_values, image_grid_thw)
             image_embeds = torch.cat(image_embeds, dim=0).to(inputs_embeds.device, inputs_embeds.dtype)
             image_mask, _ = self.get_placeholder_mask(
@@ -191,26 +167,20 @@ def qwen3_model_forward_patched(
             )
             inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds)
         else:
-            # 当前 GPU 无图像，但全局有 -> 运行 Dummy Visual Forward 以同步参数
+            # ZeRO-3: dummy visual forward when this rank has no image
             with torch.no_grad():
-                # 构造最小 Dummy 输入
-                # 假设 Qwen3 视觉输入通道符合 patch_size * patch_size * temporal * channels
-                # 这里的 1536 是基于 16x16 patch, 2 temporal frames, 3 channels 的常见值
+                # ponytail: 1536 = 16*16*2*3; bump if vision patch layout changes
                 dummy_dim = 1536
                 dummy_pixel_values = torch.zeros((1, dummy_dim), device=inputs_embeds.device, dtype=self.visual.dtype)
-                # 构造最小 grid: 1帧, 16高, 16宽 (假设 patch size 16)
                 dummy_grid_thw = torch.tensor([[1, 1, 1]], device=inputs_embeds.device, dtype=torch.long)
 
-                # 临时禁用梯度检查点以避免警告
                 original_gc = self.visual.gradient_checkpointing
                 self.visual.gradient_checkpointing = False
                 try:
-                    # 执行 visual forward，但不使用结果
                     self.visual(dummy_pixel_values, grid_thw=dummy_grid_thw)
                 finally:
                     self.visual.gradient_checkpointing = original_gc
 
-    # 检查全局是否有视频 (同理)
     has_videos_global = False
     if pixel_values_videos is not None:
         has_videos_local = torch.tensor(1, device=inputs_embeds.device)
@@ -228,22 +198,18 @@ def qwen3_model_forward_patched(
             )
             inputs_embeds = inputs_embeds.masked_scatter(video_mask, video_embeds)
         else:
-            # Dummy Forward for Video
             with torch.no_grad():
                 dummy_dim = 1176
                 dummy_pixel_values = torch.zeros((1, dummy_dim), device=inputs_embeds.device, dtype=self.visual.dtype)
                 dummy_grid_thw = torch.tensor([[1, 14, 14]], device=inputs_embeds.device, dtype=torch.long)
 
-                # 临时禁用梯度检查点以避免警告
                 original_gc = self.visual.gradient_checkpointing
                 self.visual.gradient_checkpointing = False
                 try:
                     self.visual(dummy_pixel_values, grid_thw=dummy_grid_thw)
                 finally:
                     self.visual.gradient_checkpointing = original_gc
-    # --- PATCH END ---
 
-    # 下面是源码中原本的 DeepStack 和 Mask 合并逻辑，保持原样
     visual_pos_masks = None
     deepstack_visual_embeds = None
     if image_mask is not None and video_mask is not None:
@@ -268,9 +234,6 @@ def qwen3_model_forward_patched(
         deepstack_visual_embeds = deepstack_video_embeds
 
     if position_ids is None:
-        # ... (省略原本冗长的 position_id 计算逻辑，直接调用源码中的逻辑)
-        # 为了 Patch 的完整性，这里必须复制源码中的 position_id 计算部分
-        # ⚠️ 注意：此处代码较长，必须确保和源码一致
         attention_mask_tensor = (
             attention_mask if not isinstance(attention_mask, dict) else attention_mask["full_attention"]
         )
@@ -447,40 +410,29 @@ def qwen3_vision_forward_patched(self: Qwen3VLVisionModel, hidden_states: torch.
     Returns:
         tuple: (hidden_states, high_res_hidden_states, position_embeddings)
     """
-    # Step 1: Patch Embedding
     hidden_states = self.patch_embed(hidden_states)
 
-    # Step 2: Absolute Position Embedding (Qwen3 Specific)
-    # Qwen3 uses learnable absolute position embeddings with interpolation
     pos_embeds = self.fast_pos_embed_interpolate(grid_thw)
     hidden_states = hidden_states + pos_embeds
 
-    # Step 3: Rotary Position Embedding (RoPE)
     rotary_pos_emb = self.rot_pos_emb(grid_thw)
 
-    # Step 4: Reshape and Prepare Position Embeddings
     seq_len, _ = hidden_states.size()
     hidden_states = hidden_states.reshape(seq_len, -1)
-    
+
     rotary_pos_emb = rotary_pos_emb.reshape(seq_len, -1)
     emb = torch.cat((rotary_pos_emb, rotary_pos_emb), dim=-1)
     position_embeddings = (emb.cos(), emb.sin())
 
-    # Step 5: Calculate Cumulative Sequence Lengths (cu_seqlens)
     cu_seqlens = torch.repeat_interleave(grid_thw[:, 1] * grid_thw[:, 2], grid_thw[:, 0]).cumsum(
         dim=0,
         dtype=grid_thw.dtype if torch.jit.is_tracing() else torch.int32,
     )
     cu_seqlens = F.pad(cu_seqlens, (1, 0), value=0)
 
-    # Step 6: Transformer Blocks Iteration
     deepstack_feature_lists = []
     for layer_num, blk in enumerate(self.blocks):
-        # Only use gradient checkpointing if:
-        # 1. gradient_checkpointing is enabled
-        # 2. model is in training mode
-        # 3. hidden_states requires gradients
-        if self.gradient_checkpointing and self.training and hidden_states.requires_grad: # Ensure position embeddings are passed to the checkpointed function
+        if self.gradient_checkpointing and self.training and hidden_states.requires_grad:
             hidden_states = self._gradient_checkpointing_func(
                 blk.__call__,
                 hidden_states,
@@ -501,15 +453,12 @@ def qwen3_vision_forward_patched(self: Qwen3VLVisionModel, hidden_states: torch.
                 hidden_states
             )
             deepstack_feature_lists.append(deepstack_feature)
-    
-    # Step 7: Capture High Resolution States (Before Merger)
-    # This corresponds to the feature map before downsampling
+
+    # pre-merger feats for PED high-res
     high_res_hidden_states = hidden_states
 
-    # Step 8: Final Merger (Downsampling)
     hidden_states = self.merger(hidden_states)
 
-    # Step 9: Return strictly the 3 requested values
     return hidden_states, deepstack_feature_lists, high_res_hidden_states, position_embeddings
 
 def qwen3_get_image_features_patched(self, pixel_values: torch.FloatTensor, image_grid_thw: Optional[torch.LongTensor] = None):
@@ -528,23 +477,21 @@ def qwen3_get_image_features_patched(self, pixel_values: torch.FloatTensor, imag
     image_embeds = torch.split(image_embeds, split_sizes)
     return image_embeds, deepstack_image_embeds, high_res_image_embeds, visual_pe
 
-# ==============================================================================
-# 3. Weights Only Fix (PyTorch 2.6 Compatibility)
-# 保持不变，这是通用的
-# ==============================================================================
 from deepspeed.runtime.checkpoint_engine.torch_checkpoint_engine import TorchCheckpointEngine
+
+
 def weigths_only_load(self, path: str, map_location=None):
     logger.info(f"[Torch] Loading checkpoint from {path}...")
     partition = torch.load(path, map_location=map_location, weights_only=False)
     logger.info(f"[Torch] Loaded checkpoint from {path}.")
     return partition
 
+
 def monkey_patch_torch_load():
     TorchCheckpointEngine.load = weigths_only_load
 
 
 def monkey_patch_qwen3_forward():
-    # Patch Qwen3VLModel instead of ForConditionalGeneration
     Qwen3VLModel.forward = qwen3_model_forward_patched
     Qwen3VLVisionModel.forward = qwen3_vision_forward_patched
     Qwen3VLTextModel.forward = qwen3_text_model_forward_patched

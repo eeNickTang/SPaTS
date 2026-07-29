@@ -13,20 +13,11 @@ import io
 from threading import Lock
 from collections import defaultdict
 
-
-# ======================
-# Globals (for map)
-# ======================
-
 CLIENT = None
 PROMPT = None
 MAX_SIDE = None
 WRITE_LOCK = Lock()
 
-
-# ======================
-# Dataset utils
-# ======================
 def norm_json_str(json_str: str) -> str:
     if json_str.startswith('```json') and json_str.endswith('```'):
         json_str = json_str[len('```json'):-3].strip()
@@ -94,7 +85,6 @@ def format_check(json_str: str) -> bool:
         valid = False
         return valid
 
-
 def gather_datasets(datasets, dataset_root):
     data_files, image_folders = [], []
     datasets = datasets.split(":")
@@ -109,7 +99,6 @@ def gather_datasets(datasets, dataset_root):
             image_folders.append(f"{dataset_root}/{dataset}/test/images")
 
     return data_files, image_folders
-
 
 def collect_tasks(data_files, image_folders):
     tasks = []
@@ -160,12 +149,6 @@ def collect_results(output_path: str, position: str):
     with open(output_path + ".json", "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=4)
 
-
-
-# ======================
-# Resume utils
-# ======================
-
 def load_done_keys(output_path):
     done = set()
     if not os.path.exists(output_path + ".jsonl"):
@@ -180,16 +163,10 @@ def load_done_keys(output_path):
                 continue
     return done
 
-
 def append_jsonl(path, obj):
     with WRITE_LOCK:
         with open(path + ".jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(obj, ensure_ascii=False) + "\n")
-
-
-# ======================
-# Image utils
-# ======================
 
 def load_image(path, max_side):
     img = Image.open(path).convert("RGB")
@@ -199,16 +176,10 @@ def load_image(path, max_side):
         img = img.resize((int(w * scale), int(h * scale)), Image.BICUBIC)
     return img, (w, h)
 
-
 def image_to_base64(image):
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode()
-
-
-# ======================
-# Client
-# ======================
 
 class OpenAIClient:
     def __init__(self, api_url, model_name, api_key=None):
@@ -243,7 +214,6 @@ class OpenAIClient:
         r.raise_for_status()
         return r.json()
 
-
 def infer_with_retry(client, image, prompt, max_retries=2):
     for i in range(max_retries):
         try:
@@ -261,11 +231,6 @@ def infer_with_retry(client, image, prompt, max_retries=2):
     else:
         return None
 
-
-# ======================
-# Worker (map-friendly)
-# ======================
-
 def process_one_task(task):
     dataset_name, id, image_name, img_path = task
     image, _ = load_image(img_path, MAX_SIDE)
@@ -277,11 +242,6 @@ def process_one_task(task):
         "image_name": image_name,
         "response": response
     }
-
-
-# ======================
-# Main
-# ======================
 
 def main():
     global CLIENT, PROMPT, MAX_SIDE
@@ -341,7 +301,6 @@ def main():
     collect_results(args.output, args.position)
     
     
-
 
 if __name__ == "__main__":
     main()

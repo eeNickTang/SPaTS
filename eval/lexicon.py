@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# Lexicon helpers for spotting eval.
+
 import os
 import copy
 import glob
@@ -8,7 +12,6 @@ import shutil
 from tqdm import tqdm
 from shapely.geometry import Point, LineString
 
-# Try to use faster C implementation of Levenshtein distance
 try:
     from Levenshtein import distance as levenshtein_distance
     LEVENSHTEIN_AVAILABLE = True
@@ -17,17 +20,6 @@ except ImportError:
     LEVENSHTEIN_AVAILABLE = False
 
 def find_match_word(rec_str, lexicon, pair):
-    """
-    在词表中查找与给定字符串最匹配的词（优化版本）
-
-    Args:
-        rec_str: 待识别的字符串
-        lexicon: 词表列表
-        pair: 词表对（用于映射）
-
-    Returns:
-        (match_word, match_dist): 匹配的词及其归一化编辑距离
-    """
     rec_str = rec_str.upper()
 
     # 空词表处理

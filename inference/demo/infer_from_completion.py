@@ -22,7 +22,6 @@ from SPaTS.utils.qwen3vl_monkey_patch import monkey_patch_qwen3_forward, monkey_
 monkey_patch_qwen3_forward()
 monkey_patch_torch_load()
 
-
 def visualize_vt_to_image_attention(
     prompt_completion_ids,
     img_token_id,
@@ -44,18 +43,15 @@ def visualize_vt_to_image_attention(
         print("[Warning] No attention weights available")
         return
 
-    # Grid computation
     grid_t, grid_h, grid_w = image_grid_thw[0].tolist()
     merged_grid_h = grid_h // spatial_merge_size
     merged_grid_w = grid_w // spatial_merge_size
     num_image_tokens = merged_grid_h * merged_grid_w
 
-    # Load image
     original_img = cv2.imread(image_path)
     original_img = cv2.cvtColor(original_img, cv2.COLOR_BGR2RGB)
     img_h, img_w = original_img.shape[:2]
 
-    # Find VT token positions and match with contents
     vt_info = []
     content_idx = 0
     for idx, vt in enumerate(vts):
@@ -75,7 +71,6 @@ def visualize_vt_to_image_attention(
 
     image_mask_full = prompt_completion_ids[0] == img_token_id
 
-    # Aggregate attention from all VTs
     aggregated_map = None
 
     for vt_idx, vt_content in vt_info:
@@ -93,7 +88,6 @@ def visualize_vt_to_image_attention(
 
         vt_rollout_map = None
 
-        # Layer Rollout for this VT
         for layer_idx in selected_layers:
             layer_attn = step_attention[layer_idx]
             if layer_attn is None:
@@ -164,7 +158,6 @@ def visualize_vt_to_image_attention(
 
     print(f"[Info] Saved aggregated visualization to {output_path}")
 
-
 def smart_resize(height: int, width: int, factor: int = 28, min_pixels: int = 56 * 56, max_pixels: int = 14 * 14 * 4 * 1280):
     """Rescales the image so dimensions are divisible by factor and within pixel range."""
     if max(height, width) / min(height, width) > 200:
@@ -180,7 +173,6 @@ def smart_resize(height: int, width: int, factor: int = 28, min_pixels: int = 56
         h_bar = math.ceil(height * beta / factor) * factor
         w_bar = math.ceil(width * beta / factor) * factor
     return h_bar, w_bar
-
 
 def forward_with_completion(
     model,
@@ -363,7 +355,6 @@ def forward_with_completion(
         'pred_beziers': pred_beziers,
     }
 
-
 def draw_visualizations(
     image_path, output_dir, pred_boxes, pred_scores, pred_contents,
     pred_vts, pred_points, pred_beziers, patch_size
@@ -540,7 +531,6 @@ def draw_visualizations(
     cv2.imwrite(str(output_dir / 'pred_all.png'), image_all)
 
     print(f"[Info] Saved visualizations to {output_dir}")
-
 
 if __name__ == "__main__":
     # Configuration

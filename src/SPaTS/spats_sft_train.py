@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# SFT training entrypoint.
+
 import os
 import sys
 import json
@@ -17,9 +21,9 @@ spats_env_patch()
 def gather_datasets(datasets, dataset_root="./data/SPaTS", task="spot") -> Tuple[list, list]:
     data_files = []
     image_folders = []
-    
+
     datasets = datasets.split(":")
-    
+
     dataset_root = os.path.join(dataset_root, task)
     
     for dataset in datasets:

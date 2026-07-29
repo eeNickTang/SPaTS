@@ -8,12 +8,9 @@ from typing import Optional
 from .rewards_utils import match_objects_by_patch, edit_distance, normalize_text, iou_xyxy, cxcywh_to_xyxy, bbox_absolute_to_relative, point_absolute_to_relative, beziers_absolute_to_relative
 from .rewards_utils import extract_bracket_label, extract_first_number, extract_vt_id
 
-# ============================================================================
-# Format: ["label"] <|VT_x|><content>...</content>, <|VT_y|><content>...</content>
+# Expected completion format:
+# ["label"] <|VT_x|><content>...</content>, <|VT_y|><content>...</content>
 # Example: 'There are 6 ["text"] <|VT_80|><content></content>, ...'
-# ============================================================================
-
-
 
 
 def pt_reward(prompts: list[list[dict[str, str]]], completions: list[list[dict[str, str]]], completion_ids: list[list[dict[str, str]]], **kwargs) -> list[Optional[float]]:
@@ -306,13 +303,13 @@ def patch_dominance_reward(prompts: list[list[dict[str, str]]], completions: lis
             for g_o, p_o in matched:
                 gt_vts = g_o.get('patches', [])
                 pred_vts_rank = p_o.get('vt_rank', [])
-                k = min(10, len(gt_vts))  # 取前k个预测
+                k = min(10, len(gt_vts))
                 pred_topk_vts = pred_vts_rank[:k]
                 for vt in pred_topk_vts:
                     if vt in gt_vts:
-                        reward.append(1.0)  # Top-k中有一个对了就给奖励
+                        reward.append(1.0)
                     else:
-                        reward.append(0.0)  # Top-k中没有对的
+                        reward.append(0.0)
             rewards.append(sum(reward) / (len(reward) + 1e-6))
             
     except Exception as e:

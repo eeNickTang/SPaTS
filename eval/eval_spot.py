@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# Scene-text spotting evaluation.
+
 import os
 import sys
 import json
@@ -17,16 +21,12 @@ from tqdm import tqdm
 
 from lexicon import include_in_dictionary, norm_transcription, read_lexicon, read_pair, get_lexicon_path, is_need_ignore, find_match_word
 
-# Try to use faster Levenshtein implementation
 try:
     from Levenshtein import distance as levenshtein_distance
     LEVENSHTEIN_AVAILABLE = True
 except ImportError:
     LEVENSHTEIN_AVAILABLE = False
 
-### ----------------------------- ###
-### Utils 
-### ----------------------------- ###
 def bezier_point(points, t):
     """
     Compute a point on a cubic Bézier curve.
@@ -36,7 +36,6 @@ def bezier_point(points, t):
     """
     P0, P1, P2, P3 = map(np.array, points)
 
-    # Cubic Bezier formula
     B = ((1 - t)**3) * P0 \
         + 3 * ((1 - t)**2) * t * P1 \
         + 3 * (1 - t) * (t**2) * P2 \
@@ -101,7 +100,6 @@ def get_bezier_point(bezier, t=0.5):
     middle = ((bezier_point(top, t)[0] + bezier_point(bottom, t)[0]) / 2, (bezier_point(top, t)[1] + bezier_point(bottom, t)[1]) / 2)
     return middle
 
-
 def bezier_to_polygon(bezier, num_samples=20):
     """
     Convert bezier curve representation to polygon by sampling points along the curves.
@@ -136,7 +134,6 @@ def bezier_to_polygon(bezier, num_samples=20):
     polygon_points = top_points + bottom_points
     return polygon_points
 
-
 def polygon_iou(poly1_points, poly2_points):
     """
     Calculate IoU between two polygons.
@@ -167,7 +164,6 @@ def polygon_iou(poly1_points, poly2_points):
     except Exception:
         return 0.0
 
-
 def gather_datasets(datasets, dataset_root="data/SPaTS/spot"):
     data_files = []
     
@@ -195,7 +191,6 @@ def gather_datasets(datasets, dataset_root="data/SPaTS/spot"):
         
     return data_files
 
-
 def normalize_text(t):
     if t is None:
         return ''
@@ -203,7 +198,6 @@ def normalize_text(t):
     # basic normalization: lower + collapse spaces
     s = ' '.join(s.lower().split())
     return s
-
 
 def edit_distance(a, b):
     # Fast Levenshtein distance using python-Levenshtein if available
@@ -228,10 +222,6 @@ def edit_distance(a, b):
             cost = 0 if a[i - 1] == b[j - 1] else 1
             dp[i][j] = min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost)
     return dp[la][lb]
-
-### ----------------------------- ###
-### Single Point Evaluator
-### ----------------------------- ###
 
 # Global function for multiprocessing (must be picklable)
 def _process_single_image_wrapper(args):
@@ -369,7 +359,7 @@ class SpotPatchEvaluator:
                 dist_array[i, j] = edit_distance(gt_text, eval_text)
 
         # Build list of all possible (GT, Pred) matches with their distances
-        # 注意：这里使用 gt_patch_indices 的长度（gt_patches的长度），而不是 gt_objects
+        # match length uses gt_patch_indices, not gt_objects
         all_matches = []
         for i in range(len(gt_patches)):
             for j in range(len(eval_objects)):
@@ -461,7 +451,6 @@ class SpotPatchEvaluator:
             result['recog_edit_sum'] += (edv / maxlen)
 
         return result
-
 
     def eval(self, dataset_name, gt_items_dict, eval_items, score_thres, lexicon_type, lexicons, pairs, is_wordspotting):
         total_gt = 0
@@ -700,7 +689,7 @@ class SpotBezierEvaluator:
             self.num_workers = 1
 
     def _safe_polygon(self, points):
-        """修复几何鲁棒性：处理自交或无效形状，确保计算不崩溃"""
+        """Make polygons valid before IoU."""
         try:
             if points is None or len(points) < 3: return None
             poly = Polygon(points)
@@ -751,7 +740,6 @@ class SpotBezierEvaluator:
         gt_objects = gt_item.get('objects', [])
         eval_objects = eval_item.get('objects', []) if eval_item else []
 
-        # 核心匹配逻辑：获取此图像下的匹配对
         matched, num_gts, num_preds = self.match_objects_by_polygon_iou(
             gt_objects, eval_objects, img_w, img_h, is_wordspotting, score_thres
         )
@@ -791,14 +779,13 @@ class SpotBezierEvaluator:
         return res
 
     def match_objects_by_polygon_iou(self, gt_objects, eval_objects, width, height, is_wordspotting=False, score_thres=0.85):
-        """核心修复：预过滤有效预测，确保矩阵对齐"""
+        """Drop invalid predictions before cost matrix."""
         valid_preds = [o for o in eval_objects if o.get('score', 0) >= score_thres and not is_need_ignore(o.get('content',''), is_wordspotting)]
         valid_gts = [o for o in gt_objects if not is_need_ignore(o.get('text',''), is_wordspotting)]
 
         if not valid_gts: return [], 0, 0
         if not valid_preds: return [], len(valid_gts), 0
 
-        # 构造 GT 多边形
         gt_polys = []
         for g in valid_gts:
             pts = bezier_to_polygon(g["bezier_pts"], self.bezier_num_samples)
@@ -822,7 +809,6 @@ class SpotBezierEvaluator:
                     scores[i, j] = inter / union if union > 0 else 0
                 except: scores[i, j] = 0
 
-        # 贪心匹配逻辑 (Greedy Match)
         matches = []
         indices = np.where(scores >= self.iou_thres)
         possible_matches = sorted(zip(indices[0], indices[1], scores[indices]), key=lambda x: x[2], reverse=True)
@@ -837,7 +823,7 @@ class SpotBezierEvaluator:
         return matches, len(valid_gts), len(valid_preds)
 
     def eval(self, dataset_name, gt_items_dict, eval_items, score_thres, lexicon_type, lexicons, pairs, is_wordspotting):
-        """修复：适配多进程调用"""
+        """ProcessPoolExecutor worker."""
         eval_items_dict = {item['id']: item for item in eval_items}
 
         # 封装任务参数 - 必须展开为独立参数以适配 wrapper
@@ -1266,7 +1252,6 @@ class SpotSinglePointEvaluator:
 
         return result
 
-
     def eval(self, dataset_name, gt_items_dict, eval_items, score_thres, lexicon_type, lexicons, pairs, is_wordspotting):
         total_gt = 0
         total_pred = 0
@@ -1475,7 +1460,6 @@ class SpotSinglePointEvaluator:
             dataset_metrics[dataset_name].append(best_metrics)
                 
         self.save_metrics(dataset_metrics)
-
 
 class SpotBoundingBoxEvaluator:
     def __init__(self, args):

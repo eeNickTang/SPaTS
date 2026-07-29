@@ -1,6 +1,11 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# VT tokenizer / completion parser.
+
 import torch
 from transformers.tokenization_utils import AddedToken
 from transformers.models.qwen3_vl.processing_qwen3_vl import Qwen3VLProcessor
+
 
 class VisonTextProcessingClass(object):
     def __init__(self, processing_class, spatial_merge_size=2):
@@ -23,26 +28,22 @@ class VisonTextProcessingClass(object):
 
 
         if need_pad_size > 2:
-            # special tokens to add
             special_to_add = [
                 AddedToken("<content>", lstrip=False, rstrip=False, special=False, normalized=False),
                 AddedToken("</content>", lstrip=False, rstrip=False, special=False, normalized=False),
             ]
             
-            # fill the gap with empty tokens
             remaining_gap = need_pad_size - len(special_to_add)
             pad_tokens = special_to_add + [
                 AddedToken(f"<|empty_token_{i}|>", lstrip=False, rstrip=False, special=True, normalized=False) 
                 for i in range(remaining_gap)
             ]
 
-            # 3. 统一添加到 tokenizer 中
             self.processing_class.tokenizer.add_tokens(pad_tokens)
         return True
 
     
     def set_image_grid_thw(self, image_grid_thw):
-        # add visual patch tokenization into processing_class
         max_visual_patch_num = image_grid_thw.cumprod(-1).max(dim=0)[0][-1] // (self.spatial_merge_size) ** 2
         if len(self.processing_class.tokenizer.get_vocab()) - self.model_embed_token_size < max_visual_patch_num:
             self.processing_class.tokenizer.add_tokens([AddedToken("<|VT_%d|>" % i, lstrip=False, rstrip=False, special=False, normalized=False) for i in range(len(self.processing_class.tokenizer.get_vocab()) - self.model_embed_token_size, max_visual_patch_num)])
@@ -90,15 +91,12 @@ def completion_format_check(completion_str: str, check_num: bool = True) -> tupl
     if not completion_str or not completion_str.strip():
         return False, "Empty input string."
 
-    # 1. Extract declared count and label in a single pass (e.g., '7 ["text"]')
     prefix_match = re.search(r'(\d+)\s+\["(.*?)"\]', completion_str)
     if not prefix_match:
         return False, "Missing expected count or bracket label (e.g., '3 [\"text\"]')."
     
     expected_count = int(prefix_match.group(1))
 
-    # 2. Extract all valid object blocks: (One or more VT tokens) + <content>...</content>
-    # Group 1 captures the VT sequence part for inner consistency checks
     block_pattern = r'((?:<\|VT_\d+\|\>\s*)+)<content>.*?</content>'
     valid_blocks = re.findall(block_pattern, completion_str, re.DOTALL)
     num_valid_blocks = len(valid_blocks)
@@ -109,25 +107,18 @@ def completion_format_check(completion_str: str, check_num: bool = True) -> tupl
     if num_valid_blocks != expected_count and check_num:
         return False, f"Count mismatch: Expected {expected_count} blocks but found {num_valid_blocks}."
 
-    # 3. Global Tag Accountability (Orphan Detection)
-    # Count ALL occurrences of tags in the entire string to find floating/orphaned ones
     total_vt_tags = len(re.findall(r'<\|VT_\d+\|>', completion_str))
     total_content_tags = len(re.findall(r'<content>', completion_str))
 
-    # Calculate how many VT tokens are actually inside our valid blocks
     vts_per_block = [len(re.findall(r'<\|VT_\d+\|>', b)) for b in valid_blocks]
     total_vts_in_blocks = sum(vts_per_block)
 
-    # 3.1 Check for orphaned VT tokens (VTs not followed by a <content> tag)
     if total_vt_tags != total_vts_in_blocks:
         return False, "Format error: Orphaned VT tokens found (not paired with <content>)."
 
-    # 3.2 Check for orphaned <content> tags (Tags not preceded by VT tokens)
     if total_content_tags != num_valid_blocks:
         return False, "Format error: Orphaned <content> tags found (not paired with VT tokens)."
 
-    # 4. Intra-block Symmetry Check
-    # Ensure every single block has the exact same number of VT tokens
     if len(set(vts_per_block)) > 1:
         return False, f"Inconsistent VT count per block: Blocks have varying VT counts {vts_per_block}."
 
@@ -140,7 +131,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
         <|VT_x|><|VT_x|>...<content>LABEL</content>
     """
 
-    # hidden_states: [N, Layers, BS, 1, D]
     dim = hidden_states[0][-1].shape[-1]
 
     ret_completions = []
@@ -151,7 +141,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
     ret_vt_feats = []
     ret_has_objects = []
 
-    # vision patch offset
     if image_grid_thw is not None:
         vision_patch_nums = torch.nn.functional.pad(
             (image_grid_thw.cumprod(-1)[:, -1] // 4).cumsum(-1),
@@ -208,15 +197,10 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
 
                 tok = completion_tokens[vob_idx]
 
-                # === EOS ===
                 if processor.tokenizer.eos_token in tok or processor.tokenizer.pad_token in tok:
                     break
 
-                # === only parse inside <answer> unless without_thinking ===
                 if without_thinking:
-                    # =====================================================
-                    # label: ["LABEL"]
-                    # =====================================================
                     if '["' in tok:
                         current_label = ""
                         while vob_idx < len(completion_tokens):
@@ -225,13 +209,9 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
                             if '"]' in t:
                                 break
                             current_label += t
-                            
-                    # =====================================================
-                    # VT block: <|VT_x|><content>LABEL</content>
-                    # =====================================================
+
                     if is_visual_token(tok):
 
-                        # 1. collect consecutive VT tokens
                         vt_hidden_states = []
                         vts_str = ""
 
@@ -242,7 +222,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
                             vts_str += completion_tokens[vob_idx]
                             vob_idx += 1
 
-                        # 2. look ahead for <content>LABEL</content>
                         current_content = ""
                         label_start = False
                         
@@ -250,7 +229,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
                         while vob_idx < len(completion_tokens):
                             t = completion_tokens[vob_idx]
                             vob_idx += 1
-                            # <content>LABEL</content> in one token
                             if '<content>' in t:
                                 label_start = True
                                 continue
@@ -262,7 +240,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
                             if label_start:
                                 current_content += t
                                 
-                        # 3. save results
                         sample_ret_list.append(
                             torch.cat(vt_hidden_states, dim=0)
                         )
@@ -322,7 +299,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
 
 
 if __name__ == "__main__":
-    # Example usage
     test = 'There are 7 ["text"] <|VT_93|><|VT_93|><content>HONESTY</content>, <|VT_71|><|VT_93|><content>INTEGRIT</content>, <|VT_154|><|VT_93|><content>EST</content>, <|VT_176|><|VT_93|><content>190</content>, <|VT_93|><|VT_93|><content>RELIABILITY</content>, <|VT_92|><|VT_93|><content>R</content> and <|VT_103|><content>ATLANTIC</content> in this image.'
     is_valid, reason = completion_format_check(test)
     print(f"Is valid: {is_valid}, Reason: {reason}")

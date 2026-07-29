@@ -1,3 +1,7 @@
+# Copyright 2025 SPaTS Team. All rights reserved.
+#
+# DeepSpeed ZeRO optimizer patch for SPaTS.
+
 from deepspeed.runtime.zero.stage_1_and_2 import DeepSpeedZeroOptimizer, INITIAL_MICRO_STEP_ID, OPTIMIZER_TIMERS, OPTIMIZER_GRADIENTS_TIMER, OPTIMIZER_STEP_TIMER, OPTIMIZER_ALLGATHER_TIMER
 from deepspeed import comm as dist
 from deepspeed.accelerator import get_accelerator

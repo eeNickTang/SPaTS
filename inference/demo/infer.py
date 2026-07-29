@@ -44,25 +44,19 @@ def visualize_vt_to_image_attention(
         print("[Warning] No attention weights available")
         return
 
-    # ---------------------------
     # Grid computation
-    # ---------------------------
     grid_t, grid_h, grid_w = image_grid_thw[0].tolist()
 
     merged_grid_h = grid_h // spatial_merge_size
     merged_grid_w = grid_w // spatial_merge_size
     num_image_tokens = merged_grid_h * merged_grid_w
 
-    # ---------------------------
     # Load image
-    # ---------------------------
     original_img = cv2.imread(image_path)
     original_img = cv2.cvtColor(original_img, cv2.COLOR_BGR2RGB)
     img_h, img_w = original_img.shape[:2]
 
-    # ---------------------------
     # Find VT token positions and match with contents
-    # ---------------------------
     vt_info = []
     content_idx = 0
     for idx, vt in enumerate(vts):
@@ -83,9 +77,7 @@ def visualize_vt_to_image_attention(
 
     image_mask_full = prompt_completion_ids[0] == img_token_id
 
-    # ---------------------------
     # Aggregate attention from all VTs
-    # ---------------------------
     aggregated_map = None
 
     for vt_idx, vt_content in vt_info:
@@ -104,18 +96,14 @@ def visualize_vt_to_image_attention(
 
         vt_rollout_map = None
 
-        # ---------------------------
-        # Layer Rollout for this VT
-        # ---------------------------
         for layer_idx in selected_layers:
             layer_attn = step_attention[layer_idx]
             if layer_attn is None:
                 continue
 
-            # shape: (B, H, 1, T)
-            attn = layer_attn[0]              # (H, 1, T)
-            attn = attn.mean(dim=0)           # head average → (1, T)
-            attn = attn.squeeze(0)            # (T,)
+            attn = layer_attn[0]
+            attn = attn.mean(dim=0)
+            attn = attn.squeeze(0)
 
             total_tokens = attn.shape[0]
             image_mask = image_mask_full[:total_tokens]
@@ -167,9 +155,7 @@ def visualize_vt_to_image_attention(
     # Smooth (cleaner for paper)
     attn_resized = cv2.GaussianBlur(attn_resized, (15, 15), 0)
 
-    # ---------------------------
     # Plot single aggregated map
-    # ---------------------------
     fig, ax = plt.subplots(1, 1, figsize=(10, 10))
 
     im = ax.imshow(
@@ -186,7 +172,6 @@ def visualize_vt_to_image_attention(
     plt.close()
 
     print(f"[Info] Saved aggregated visualization to {output_path}")
-
 
 def smart_resize(
     height: int, width: int, factor: int = 28, min_pixels: int = 56 * 56, max_pixels: int = 14 * 14 * 4 * 1280
@@ -246,7 +231,6 @@ if __name__ == "__main__":
     
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     output_dir = Path(OUTPUT_DIR)
-
 
     model = SPaTSForConditionalGeneration.from_pretrained(
         MODEL_PATH,
@@ -562,15 +546,11 @@ if __name__ == "__main__":
     cv2.imwrite(str(output_dir / 'vt_seg.png'), vt_seg_blended)
     cv2.imwrite(str(output_dir / 'pred_all.png'), image_all)
 
-    # =====================================================================
-    # Generate individual visualization for each object
-    # =====================================================================
+    # per-object visualizations
     split_dir = output_dir / 'split'
     os.makedirs(split_dir, exist_ok=True)
 
-    # =====================================================================
-    # Save VT patch images
-    # =====================================================================
+    # save VT patch crops
     patch_dir = output_dir / 'patch'
     os.makedirs(patch_dir, exist_ok=True)
 
@@ -665,25 +645,19 @@ if __name__ == "__main__":
             bezier_pts_int = bezier_pts.astype(np.int32)
             bezier_success = False
 
-        # ------------------------------------------------------------
         # 1. Point visualization (ONLY point)
-        # ------------------------------------------------------------
         obj_point = image_resized.copy()
         cv2.circle(obj_point, (point_x, point_y), 10, (255, 255, 255), 3)
         cv2.circle(obj_point, (point_x, point_y), 10, obj_color, -1)
         cv2.imwrite(str(obj_folder / 'point.png'), obj_point)
 
-        # ------------------------------------------------------------
         # 2. Bbox visualization (ONLY bbox)
-        # ------------------------------------------------------------
         obj_bbox = image_resized.copy()
         cv2.rectangle(obj_bbox, (eval_box[0], eval_box[1]), (eval_box[0] + eval_box[2], eval_box[1] + eval_box[3]), (255, 255, 255), 7)
         cv2.rectangle(obj_bbox, (eval_box[0], eval_box[1]), (eval_box[0] + eval_box[2], eval_box[1] + eval_box[3]), obj_color, 5)
         cv2.imwrite(str(obj_folder / 'bbox.png'), obj_bbox)
 
-        # ------------------------------------------------------------
         # 3. Bezier visualization (ONLY bezier curves)
-        # ------------------------------------------------------------
         obj_bezier = image_resized.copy()
         if bezier_success:
             cv2.polylines(obj_bezier, [upper_sampled], False, (255, 255, 255), 7)
@@ -697,9 +671,7 @@ if __name__ == "__main__":
             cv2.polylines(obj_bezier, [bezier_pts_int[4:]], False, obj_color, 5)
         cv2.imwrite(str(obj_folder / 'bezier.png'), obj_bezier)
 
-        # ------------------------------------------------------------
         # 4. VT visualization (ONLY VT patch)
-        # ------------------------------------------------------------
         obj_vt = np.zeros_like(image_resized)
         vt_idxs = re.findall(r'<\|VT_(\d+)\|>', vt)
         for vt_idx in vt_idxs:
@@ -717,9 +689,7 @@ if __name__ == "__main__":
         obj_vt_blended = (obj_vt * 0.7 + image_resized * 0.3).astype(np.uint8)
         cv2.imwrite(str(obj_folder / 'vt.png'), obj_vt_blended)
 
-        # ------------------------------------------------------------
         # 5. All visualization (bbox + point + bezier combined, no label)
-        # ------------------------------------------------------------
         obj_all = image_resized.copy()
 
         # Draw bbox

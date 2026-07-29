@@ -940,7 +940,6 @@ class SPaSOTrainer(BaseTrainer):
         # Enforce minimum width/height for stability to prevent division by zero in gradients
         eps = 1e-6
         
-        # Helper to ensure x2 > x1 + eps, y2 > y1 + eps without changing center too much
         def validate_boxes(boxes):
             w = (boxes[:, 2] - boxes[:, 0]).clamp(min=eps)
             h = (boxes[:, 3] - boxes[:, 1]).clamp(min=eps)
@@ -995,11 +994,9 @@ class SPaSOTrainer(BaseTrainer):
         gt_beziers = gt_beziers.float()
         calc_dtype = torch.float32
 
-        # 1. 形状标准化 -> [Batch * 2, 4, 2]
         pred_curves = pred_beziers.view(-1, 4, 2)
         gt_curves = gt_beziers.view(-1, 4, 2)
 
-        # 2. 生成伯恩斯坦基矩阵 (Bernstein Matrix)
         t = torch.linspace(0, 1, num_samples, device=device, dtype=calc_dtype)
         c0 = (1 - t) ** 3
         c1 = 3 * (1 - t) ** 2 * t
@@ -1007,20 +1004,15 @@ class SPaSOTrainer(BaseTrainer):
         c3 = t ** 3
         bernstein = torch.stack([c0, c1, c2, c3], dim=1)  # [num_samples, 4]
 
-        # 3. 采样点
         pred_sampled = torch.einsum('ni, bix -> bnx', bernstein, pred_curves)  # [Batch*2, num_samples, 2]
         gt_sampled = torch.einsum('ni, bix -> bnx', bernstein, gt_curves)      # [Batch*2, num_samples, 2]
 
-        # 4. L1 采样损失 (原有的)
         dist_loss = F.l1_loss(pred_sampled, gt_sampled, reduction='none')
         curve_loss = dist_loss.mean(dim=[1, 2])  # [Batch*2]
         curve_loss = curve_loss.view(batch_size, 2)
         sample_loss = curve_loss.sum(dim=1)  # [Batch]
         l1_loss = sample_loss.mean()
 
-        # 5. 曲线 GIoU 损失
-        # 计算采样点的包围盒
-        # pred_sampled: [Batch*2, N, 2] -> min/max gives [Batch*2, 2]
         pred_boxes = torch.stack([
             pred_sampled.min(dim=1)[0],  # [Batch*2, 2] min coords
             pred_sampled.max(dim=1)[0]   # [Batch*2, 2] max coords
@@ -1031,17 +1023,13 @@ class SPaSOTrainer(BaseTrainer):
             gt_sampled.max(dim=1)[0]
         ], dim=1)
 
-        # 展平为 [Batch*2, 4]
         pred_boxes = pred_boxes.reshape(-1, 4)
         gt_boxes = gt_boxes.reshape(-1, 4)
 
-        # 计算 GIoU
         giou, iou = self.generalized_box_iou(pred_boxes, gt_boxes)
-        curve_giou = torch.diag(giou).mean()  # 取对角线并平均
-        curve_iou = torch.diag(iou).mean()  # 监控 IoU
+        curve_giou = torch.diag(giou).mean()
+        curve_iou = torch.diag(iou).mean()
 
-        # 6. 组合损失
-        # L1 loss 确保点对点准确，GIoU loss 确保整体几何位置准确
         bezier_loss = l1_loss
 
         return bezier_loss.to(dtype), curve_giou.to(dtype), curve_iou.to(dtype)
@@ -1055,16 +1043,9 @@ class SPaSOTrainer(BaseTrainer):
             self._signature_columns = ["prompt", "image", "images"]
             
 
-    # This method overrides `Trainer.get_train_dataloader` to support our custom batching strategy.
-    # Instead of returning a standard per-step batch (i.e., `per_device_batch_size), our dataloader loads an
-    # *generation* batch (i.e., `per_device_batch_size × steps_per_generation`). This allows us to generate completions
-    # once every steps_per_generation step—rather than once per accumulation step—which is significantly more
-    # efficient. The only change from the original implementation is multiplying the batch size by
-    # `steps_per_generation`. Thus, `_prepare_inputs` is called with this *generation* batch, and it handles the
-    # splitting internally.
-    # Maintenance note: This method is a copy-paste of the original `Trainer.get_train_dataloader` with only one line
-    # modification. As a result, some parts of the method aren't relevant to GRPO, but we keep them to stay one line
-    # apart from the super method, ensuring easier maintenance in the future.
+    # Override Trainer.get_train_dataloader to load a generation batch
+    # (per_device_batch_size × steps_per_generation) so completions are generated
+    # once per generation window. Copied from HF Trainer with that one-line change.
     def get_train_dataloader(self):
         if self.train_dataset is None:
             raise ValueError("Trainer: training requires a train_dataset.")
@@ -1607,8 +1588,8 @@ class SPaSOTrainer(BaseTrainer):
                 matched = grounding.get('matched', False)
                 matched_iou = grounding.get('matched_iou', False)
                 
-                # 1. Tokenize vt and content separately to determine the boundary
-                # Note: add_special_tokens=False to prevent BOS/EOS interference
+                # tokenize vt and content separately to find boundary
+                # add_special_tokens=False avoids BOS/EOS shifting indices
                 vt_tokens = self.processing_class(
                     text=vt, 
                     add_special_tokens=False
@@ -1631,7 +1612,7 @@ class SPaSOTrainer(BaseTrainer):
                 target_len = len(full_target)
                 vt_len = len(vt_tokens)
 
-                # 2. Sequential search starting from the current cursor
+                # resume search from cursor
                 for j in range(current_cursor, len(completion_id) - target_len + 1):
                     if torch.equal(completion_id[j : j + target_len], full_target):
                         # Case 1: Matched and IoU is sufficient -> Mask the entire sequence
@@ -1998,13 +1979,12 @@ class SPaSOTrainer(BaseTrainer):
         batch_size = prompt_ids.size(0)
         completion_ids, completion_mask = completion_inputs["input_ids"], completion_inputs["attention_mask"]
         
-        # 使用 clone() 防止原地操作修改原始张量
+        # clone to avoid in-place mutation of shared tensors
         input_ids = torch.cat([prompt_ids, completion_ids], dim=1).clone()
         attention_mask = torch.cat([prompt_mask, completion_mask], dim=1)
         
         input_ids = self.processing_class.assign_to_global_vt_id(input_ids, multimodal_inputs['image_grid_thw'])
         
-        # 即使是采样阶段，我们也保留上下文逻辑以匹配 Trainer 结构
         with (
                 profiling_context(self, "transformers.generate"),
                 unwrap_model_for_generation(
@@ -2047,7 +2027,6 @@ class SPaSOTrainer(BaseTrainer):
             # 获取分值并转为列表前先做 sigmoid
             pred_scores_sig = decoded_list.pred_scores.sigmoid()
             
-        # --- 处理 Visual Token Rankings (已经是列表) ---
         visual_token_rankings = []
         spatial_merge_size = self.model.config.vision_config.spatial_merge_size
         patch_counts = image_grid_thw.cumprod(-1)[:, -1] // (spatial_merge_size ** 2)
@@ -2073,7 +2052,7 @@ class SPaSOTrainer(BaseTrainer):
                 sample_rankings.append(ranked_indices.detach().cpu().tolist()) 
             visual_token_rankings.append(sample_rankings)
         
-        # --- 构建 pred_objects：将所有 Tensor 转换为 列表 ---
+        # convert prediction tensors to python lists for rewards
         sample_indices_tensor = torch.tensor(decoded_list.sample_idx, device=device)
         pred_objects = []
         for i in range(batch_size):
@@ -2113,7 +2092,7 @@ class SPaSOTrainer(BaseTrainer):
 
         extra_fields['groundings'] = pred_objects
         extra_fields['valid'] = [True] * batch_size
-        # 清理多余的大张量以节省显存
+        # free large intermediates
         extra_fields.pop("image_grid_thw", None)
         extra_fields.pop("pixel_values", None)
 
@@ -2869,8 +2848,8 @@ class SPaSOTrainer(BaseTrainer):
         bbox_loss = bbox_giou_loss + bbox_l1_loss
         
         # --- Score Loss ---
-        # Note: Changed from sigmoid() * 2 - 1 to direct sigmoid for MSE to match typical IoU range [0, 1]
-        # or use your specific logic. Detach GIoU to avoid double backprop.
+        # sigmoid maps scores to [0, 1] for MSE against IoU targets
+        # detach GIoU to avoid double backprop through the same path
         pred_scores_prob = (preds["scores"].sigmoid() * 2) - 1
         score_loss = torch.nn.functional.mse_loss(pred_scores_prob, giou.unsqueeze(1).detach(), reduction='sum') / (num_bboxes + 1e-4)
 

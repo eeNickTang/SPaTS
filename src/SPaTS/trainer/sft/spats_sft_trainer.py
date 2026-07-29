@@ -366,7 +366,6 @@ class SPaTSSFTTrainer(Trainer):
         # Enforce minimum width/height for stability to prevent division by zero in gradients
         eps = 1e-6
         
-        # Helper to ensure x2 > x1 + eps, y2 > y1 + eps without changing center too much
         def validate_boxes(boxes):
             w = (boxes[:, 2] - boxes[:, 0]).clamp(min=eps)
             h = (boxes[:, 3] - boxes[:, 1]).clamp(min=eps)
@@ -421,11 +420,9 @@ class SPaTSSFTTrainer(Trainer):
         gt_beziers = gt_beziers.float()
         calc_dtype = torch.float32
 
-        # 1. 形状标准化 -> [Batch * 2, 4, 2]
         pred_curves = pred_beziers.view(-1, 4, 2)
         gt_curves = gt_beziers.view(-1, 4, 2)
 
-        # 2. 生成伯恩斯坦基矩阵 (Bernstein Matrix)
         t = torch.linspace(0, 1, num_samples, device=device, dtype=calc_dtype)
         c0 = (1 - t) ** 3
         c1 = 3 * (1 - t) ** 2 * t
@@ -433,20 +430,15 @@ class SPaTSSFTTrainer(Trainer):
         c3 = t ** 3
         bernstein = torch.stack([c0, c1, c2, c3], dim=1)  # [num_samples, 4]
 
-        # 3. 采样点
         pred_sampled = torch.einsum('ni, bix -> bnx', bernstein, pred_curves)  # [Batch*2, num_samples, 2]
         gt_sampled = torch.einsum('ni, bix -> bnx', bernstein, gt_curves)      # [Batch*2, num_samples, 2]
 
-        # 4. L1 采样损失 (原有的)
         dist_loss = F.l1_loss(pred_sampled, gt_sampled, reduction='none')
         curve_loss = dist_loss.mean(dim=[1, 2])  # [Batch*2]
         curve_loss = curve_loss.view(batch_size, 2)
         sample_loss = curve_loss.sum(dim=1)  # [Batch]
         l1_loss = sample_loss.mean()
 
-        # 5. 曲线 GIoU 损失
-        # 计算采样点的包围盒
-        # pred_sampled: [Batch*2, N, 2] -> min/max gives [Batch*2, 2]
         pred_boxes = torch.stack([
             pred_sampled.min(dim=1)[0],  # [Batch*2, 2] min coords
             pred_sampled.max(dim=1)[0]   # [Batch*2, 2] max coords
@@ -457,17 +449,13 @@ class SPaTSSFTTrainer(Trainer):
             gt_sampled.max(dim=1)[0]
         ], dim=1)
 
-        # 展平为 [Batch*2, 4]
         pred_boxes = pred_boxes.reshape(-1, 4)
         gt_boxes = gt_boxes.reshape(-1, 4)
 
-        # 计算 GIoU
         giou, iou = self.generalized_box_iou(pred_boxes, gt_boxes)
-        curve_giou = torch.diag(giou).mean()  # 取对角线并平均
-        curve_iou = torch.diag(iou).mean()  # 监控 IoU
+        curve_giou = torch.diag(giou).mean()
+        curve_iou = torch.diag(iou).mean()
 
-        # 6. 组合损失
-        # L1 loss 确保点对点准确，GIoU loss 确保整体几何位置准确
         bezier_loss = l1_loss
 
         return bezier_loss.to(dtype), curve_giou.to(dtype), curve_iou.to(dtype)
@@ -705,7 +693,6 @@ class SPaTSSFTTrainer(Trainer):
             if sum(has_objects_mask) > 0:
                 pred_beziers = decoded_list['pred_beziers']
 
-                # ===== DEBUG: 检查预测值的分布 =====
                 if self.state.global_step < 150 and self.script_args.full_logging:
                     pred_mean = pred_beziers.mean().item()
                     pred_std = pred_beziers.std().item()
@@ -721,7 +708,6 @@ class SPaTSSFTTrainer(Trainer):
                     self._metrics['bezier_pred_range'].append(pred_max - pred_min)
                     self._metrics['bezier_gt_mean'].append(gt_mean)
                     self._metrics['bezier_gt_std'].append(gt_std)
-                # ===== DEBUG END =====
 
                 pred_beziers = pred_beziers.view(-1, 16)
                 bezier_l1_loss = torch.nn.functional.l1_loss(pred_beziers, gt_beziers, reduction='mean')
@@ -750,7 +736,6 @@ class SPaTSSFTTrainer(Trainer):
             if sum(has_objects_mask) > 0:
                 pred_points = decoded_list['pred_points']
                 point_loss = torch.nn.functional.l1_loss(pred_points, gt_points, reduction='mean')
-                # ===== DEBUG: 检查预测值的分布 =====
                 if self.state.global_step < 150 and self.script_args.full_logging:
                     pred_mean = pred_points.mean().item()
                     pred_std = pred_points.std().item()
@@ -766,7 +751,6 @@ class SPaTSSFTTrainer(Trainer):
                     self._metrics['point_pred_range'].append(pred_max - pred_min)
                     self._metrics['point_gt_mean'].append(gt_mean)
                     self._metrics['point_gt_std'].append(gt_std)
-                # ===== DEBUG END =====
             else:
                 point_loss = decoded_list['pred_points'].sum() * 0.0
             
@@ -788,7 +772,6 @@ class SPaTSSFTTrainer(Trainer):
                 bbox_loss += bbox_l1_loss
                 iou_loss = torch.diag(iou).sum() / (num_bboxes + 1e-4)
                 giou_loss = giou.sum() / (num_bboxes + 1e-4)
-                # ===== DEBUG: 检查预测值的分布 =====
                 if self.state.global_step < 150 and self.script_args.full_logging:
                     pred_mean = pred_bboxes.mean().item()
                     pred_std = pred_bboxes.std().item()
@@ -804,7 +787,6 @@ class SPaTSSFTTrainer(Trainer):
                     self._metrics['bbox_pred_range'].append(pred_max - pred_min)
                     self._metrics['bbox_gt_mean'].append(gt_mean)
                     self._metrics['bbox_gt_std'].append(gt_std)
-                # ===== DEBUG END =====
             else:
                 # dummy bbox_loss
                 bbox_loss = decoded_list['pred_boxes'].sum() * 0.0

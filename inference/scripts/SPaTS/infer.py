@@ -10,28 +10,20 @@ from collections import defaultdict
 from typing import List, Tuple
 from tqdm import tqdm
 
-# SPaTS imports
 from SPaTS import SPaTSForConditionalGeneration
 from SPaTS import VisonTextProcessingClass, parse_visual_tokens_into_completion
 from qwen_vl_utils import process_vision_info
 from transformers import AutoProcessor
 from SPaTS.utils.qwen3vl_monkey_patch import monkey_patch_qwen3_forward, monkey_patch_torch_load
 
-# Apply monkey patches
 monkey_patch_qwen3_forward()
 monkey_patch_torch_load()
-
-
-# ======================
-# Dataset utils
-# ======================
 
 def norm_json_str(json_str: str) -> str:
     """Normalize JSON string by removing markdown code blocks"""
     if json_str.startswith('```json') and json_str.endswith('```'):
         json_str = json_str[len('```json'):-3].strip()
     return json_str
-
 
 def format_check(json_str: str) -> bool:
     """Validate JSON format for text detection results"""
@@ -93,7 +85,6 @@ def format_check(json_str: str) -> bool:
         valid = False
         return valid
 
-
 def gather_datasets(datasets, dataset_root):
     """Collect data files and image folders for specified datasets"""
     data_files, image_folders = [], []
@@ -109,7 +100,6 @@ def gather_datasets(datasets, dataset_root):
             image_folders.append(f"{dataset_root}/{dataset}/test/images")
 
     return data_files, image_folders
-
 
 def collect_tasks(data_files, image_folders):
     """Collect all tasks from dataset files"""
@@ -139,7 +129,6 @@ def collect_tasks(data_files, image_folders):
                         os.path.join(image_folder, img_file)
                     ))
     return tasks
-
 
 def merge_rank_results(args, num_ranks: int):
     """Merge results from all ranks into single files for bbox and point"""
@@ -174,9 +163,7 @@ def merge_rank_results(args, num_ranks: int):
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(merged_results, f, ensure_ascii=False, indent=4)
 
-
     print(f"[INFO] Merging completed!")
-
 
 def load_done_keys(args, rank=None):
     """Load completed task keys for resuming (check bbox results)"""
@@ -203,7 +190,6 @@ def load_done_keys(args, rank=None):
                     continue
     return done
 
-
 def append_jsonl(args, obj, result_type="bbox", rank=None):
     """Append to jsonl file (rank-specific if distributed)"""
     dataset = args.datasets
@@ -219,11 +205,6 @@ def append_jsonl(args, obj, result_type="bbox", rank=None):
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
-
-# ======================
-# Image utils
-# ======================
-
 def load_and_resize_image(image_path, max_side):
     """Load and resize image"""
     img = Image.open(image_path).convert("RGB")
@@ -232,11 +213,6 @@ def load_and_resize_image(image_path, max_side):
     if scale < 1:
         img = img.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
     return img
-
-
-# ======================
-# Model Wrapper
-# ======================
 
 class SPaTSModel:
     """Wrapper for SPaTS model with batch inference support"""
@@ -420,7 +396,6 @@ class SPaTSModel:
 
         return bbox_results, point_results, bezier_results
 
-
 def infer_batch_with_retry(model, image_paths, prompt, position="center", max_retries=3):
     """Batch inference with retry logic"""
     for i in range(max_retries):
@@ -433,11 +408,6 @@ def infer_batch_with_retry(model, image_paths, prompt, position="center", max_re
                 raise
             time.sleep(min(2 ** i, 10))
     return None, None
-
-
-# ======================
-# Main
-# ======================
 
 def main():
     parser = argparse.ArgumentParser(description="SPaTS Text Detection Inference (Distributed)")
@@ -590,7 +560,6 @@ def main():
 
     # Clean up
     dist.destroy_process_group()
-
 
 if __name__ == "__main__":
     main()
