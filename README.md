@@ -3,12 +3,12 @@
 <div align="center">
   <a href="http://dlvc-lab.net/lianwen/"> <img alt="SCUT DLVC Lab" src="https://img.shields.io/badge/SCUT-DLVC_Lab-A85882?logo=Academia&logoColor=hsl"></a>
   <a href="https://www.acmmm2026.org/"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-coming_soon-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
-  <a href="https://arxiv.org/"> <img alt="Static Badge" src="https://img.shields.io/badge/arXiv-coming_soon-%23CE0000?logo=arXiv&logoColor=rgb&labelColor=gray"></a>
+  <a href="https://arxiv.org/abs/2607.27902"> <img alt="Static Badge" src="https://img.shields.io/badge/arXiv-2607.27902-%23CE0000?logo=arXiv&logoColor=rgb&labelColor=gray"></a>
   <a href="./LICENSE"> <img alt="Static Badge" src="https://img.shields.io/badge/License-MIT-2EA44F?logo=opensourceinitiative&logoColor=white"></a>
 <p></p>
 
 
-<a href="https://arxiv.org/"> <b>One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting</b> </a>
+<a href="https://arxiv.org/abs/2607.27902"> <b>One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting</b> </a>
 
 <b>ACM International Conference on Multimedia (ACM MM), 2026</b>
 </div>
@@ -208,10 +208,14 @@ The evaluation launchers use `eval/data/` by default. These auxiliary files are 
 ## <div align="center">:clipboard:Citation</div>
 If you find our work useful or interesting, please feel free to cite it!
 ```bibtex
-@inproceedings{tang2026spats,
-  title     = {One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting},
-  booktitle = {Proceedings of the 34th ACM International Conference on Multimedia (ACM MM '26)},
-  year      = {2026},
+@misc{tang2026onepatch,
+  title         = {One Patch Is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-Based Scene Text Spotting},
+  author        = {Tang, Rui and Yang, Wentao and Zhang, Peirong and Shi, Yongxin and Zhang, Shun and He, Huiguo and Jin, Lianwen},
+  year          = {2026},
+  eprint        = {2607.27902},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CV},
+  url           = {https://arxiv.org/abs/2607.27902}
 }
 ```
 

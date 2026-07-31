@@ -46,6 +46,7 @@ eval/inference_coco.py
 eval/inference_refcoco.py
 inference/demo/PaDT/
 inference/demo/Qwen3/
+inference/demo/infer_from_completion.py
 inference/scripts/PaDT/
 inference/scripts/Hunyuan/
 inference/scripts/dots_mocr/
