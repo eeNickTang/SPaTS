@@ -17,7 +17,7 @@ num_train_epochs: 40
 run_name: SPaTS-4B-GRPO
 wandb_project: SPaTS
 wandb_group: SPaSO
-data_seed: 42
+seed: 42
 save_steps: 200
 report_to: none  # change to wandb after `wandb login`
 per_device_train_batch_size: 2

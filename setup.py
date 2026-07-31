@@ -10,6 +10,7 @@ DEPENDENCIES = [
     'datasets>=3.2.0',
     'wandb>=0.19.1',
     'qwen_vl_utils',
+    'numpy',
     'pandas',
     'pillow',
     'opencv-python',
@@ -18,6 +19,9 @@ DEPENDENCIES = [
     'bezier',
     'editdistance',
     'matplotlib',
+    'rapidfuzz',
+    'requests',
+    'tqdm',
 ]
 
 setup(

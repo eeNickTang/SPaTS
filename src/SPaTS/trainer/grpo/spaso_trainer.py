@@ -363,7 +363,11 @@ class SPaSOTrainer(BaseTrainer):
         )
 
         # Processing class
-        base_processing_class = AutoProcessor.from_pretrained(model_id, trust_remote_code=model_init_kwargs.get("trust_remote_code", None))
+        base_processing_class = AutoProcessor.from_pretrained(
+            model_id,
+            trust_remote_code=model_init_kwargs.get("trust_remote_code", None),
+            fix_mistral_regex=True,
+        )
         for component, processing_keyword in [('image_processor', 'max_pixels'), ('image_processor', 'min_pixels')]:
             processing_component = getattr(base_processing_class, component, base_processing_class)
             setattr(processing_component, processing_keyword, getattr(script_args, processing_keyword))

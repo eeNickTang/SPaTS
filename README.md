@@ -2,7 +2,7 @@
 
 <div align="center">
   <a href="http://dlvc-lab.net/lianwen/"> <img alt="SCUT DLVC Lab" src="https://img.shields.io/badge/SCUT-DLVC_Lab-A85882?logo=Academia&logoColor=hsl"></a>
-  <a href="https://www.acmmm2026.org/"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-coming_soon-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
+  <a href="https://2026.acmmm.org/"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-coming_soon-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
   <a href="https://arxiv.org/abs/2607.27902"> <img alt="Static Badge" src="https://img.shields.io/badge/arXiv-2607.27902-%23CE0000?logo=arXiv&logoColor=rgb&labelColor=gray"></a>
   <a href="./LICENSE"> <img alt="Static Badge" src="https://img.shields.io/badge/License-MIT-2EA44F?logo=opensourceinitiative&logoColor=white"></a>
 <p></p>
@@ -41,6 +41,7 @@ conda activate spats
 
 pip install -e .
 
+# Required by PED training and batch inference.
 pip install flash-attn --no-build-isolation
 ```
 
@@ -58,6 +59,7 @@ Reproduce from public Qwen3-VL bases:
 | 4B base | [`Qwen/Qwen3-VL-4B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) |
 
 Full pipeline (SFT → SPaSO) and checkpoint paths: [`configs/README.md`](configs/README.md).
+SPaTS checkpoints are not included; run both training stages before inference.
 
 ## <div align="center">:hammer_and_pick:Data Preparation</div>
 
@@ -122,7 +124,7 @@ data/SPaTS/spot/<dataset>/<split>/
 - Both `train/` and `test/`: `totaltext`, `CTW1500`, `icdar2013`, `icdar2015`
 - `train/` only: `mlt2017`, `syntext1`, `syntext2`
 
-SFT reads the `train/` splits, while inference and evaluation read the `test/` splits. In training configs, `dataset_root` is the parent directory `data/SPaTS`; the configured task (`task: spot`) selects its `spot/` subdirectory.
+SFT reads the `train/` splits, while inference and evaluation read the `test/` splits. In training configs, `dataset_root` is the parent directory `data/SPaTS`; the configured task (`task: spot`) selects its `spot/` subdirectory. The generated `data/SPaTS/` directory is ignored by Git and must be created on each machine.
 
 ## <div align="center">:rocket:Train</div>
 
@@ -199,7 +201,10 @@ eval/data/
     └── totaltext/
 ```
 
-The evaluation launchers use `eval/data/` by default. These auxiliary files are not included in this repository.
+The evaluation launchers use `eval/data/` by default. These auxiliary files are
+not included in this repository and are required for the default lexicon-based
+evaluation. Raw data, generated `data/SPaTS/`, checkpoints, and evaluation
+outputs are also excluded from Git.
 
 ## <div align="center">:mag:Case</div>
 

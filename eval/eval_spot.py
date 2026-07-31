@@ -659,7 +659,6 @@ class SpotPatchEvaluator:
 
             dataset_metrics[dataset_name].append(best_metrics)
 
-            dataset_metrics[dataset_name].append(best_metrics)
 
         self.save_metrics(dataset_metrics)
 

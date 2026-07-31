@@ -25,7 +25,7 @@ num_train_epochs: 8
 run_name: SPaTS-2B-SFT
 wandb_project: SPaTS
 wandb_group: SFT
-data_seed: 42
+seed: 42
 save_steps: 1200
 learning_rate: 4.0e-5
 max_grad_norm: 40.0

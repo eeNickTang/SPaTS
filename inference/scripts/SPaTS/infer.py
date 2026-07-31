@@ -231,7 +231,7 @@ class SPaTSModel:
         )
         self.model.eval()
 
-        self.processor = AutoProcessor.from_pretrained(model_path)
+        self.processor = AutoProcessor.from_pretrained(model_path, fix_mistral_regex=True)
         self.patch_size = self.model.config.vision_config.patch_size
 
         spatial_merge_size = self.model.config.vision_config.spatial_merge_size
@@ -315,10 +315,10 @@ class SPaTSModel:
                 check_num=False
             )
 
-            # Flatten labels and vrts to match the flattened predictions
+            # Flatten labels and VTs to match the flattened predictions
             pred_labels = sum(labels, [])
             pred_contents = sum(contents, [])
-            pred_vts = sum(vrts, [])
+            pred_vts = sum(vts, [])
 
             # Decode visual task output
             low_res_image_embeds = generate_returned_result.past_image_embeds
@@ -419,6 +419,7 @@ def main():
     parser.add_argument("--model_name", default="spats-spot-2b-sft", help="Model name for logging")
     parser.add_argument("--max_side", type=int, default=644, help="Maximum image side length")
     parser.add_argument("--batch_size", type=int, default=4, help="Batch size for inference")
+    parser.add_argument("--max_samples", type=int, default=None, help="Limit samples for smoke tests")
     parser.add_argument("--position", type=str, default="center", choices=["center", "top_left", "top_right", "bottom_left", "bottom_right"], help="Position to use for point results")
     args = parser.parse_args()
 
@@ -461,6 +462,8 @@ def main():
     # Gather datasets - all ranks read the same dataset files
     data_files, image_folders = gather_datasets(args.datasets, args.data_root)
     all_tasks = collect_tasks(data_files, image_folders)
+    if args.max_samples is not None:
+        all_tasks = all_tasks[:args.max_samples]
 
     if rank == 0:
         print(f"[INFO] Total tasks: {len(all_tasks)}")

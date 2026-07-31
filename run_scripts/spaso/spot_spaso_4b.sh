@@ -9,4 +9,4 @@ python -m accelerate.commands.launch \
   --num_cpu_threads_per_process 8 \
   --main_process_ip localhost \
   --main_process_port "${MASTER_PORT:-12350}" \
-  src/SPaTS/spaso_train.py "${1:-configs/spaso/spaso_4b.yaml}"
+  src/SPaTS/spaso_train.py --config "${1:-configs/spaso/spaso_4b.yaml}"

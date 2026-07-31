@@ -1224,7 +1224,8 @@ def main(args):
     data_root = Path(args.data_root)
     out_root = Path(args.out_root)
 
-    for dataset_name, dataset_fn in DATASETS.items():
+    for dataset_name in args.datasets:
+        dataset_fn = DATASETS[dataset_name]
         print(f"Processing dataset: {dataset_name}")
 
         dataset_dir = data_root / DATASET_DIRS[dataset_name]
@@ -1250,6 +1251,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Convert SPTS datasets to SPaTS JSONL")
     parser.add_argument('--data_root', type=str, required=True, help='Root folder containing dataset subfolders')
     parser.add_argument('--out_root', type=str, default='data/SPaTS', help='Output root')
+    parser.add_argument('--datasets', nargs='+', choices=DATASETS, default=list(DATASETS), help='Datasets to convert')
     parser.add_argument('--num_workers', type=int, default=8, help='Number of worker threads for processing')
     parser.add_argument('--patch_size', type=int, default=16)
     parser.add_argument('--min_pixels', type=int, default=3136)

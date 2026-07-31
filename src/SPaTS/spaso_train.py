@@ -130,7 +130,7 @@ def gather_datasets(datasets, dataset_root="data/SPaTS", task="spot", stage="rl"
             item["answer_template"] = item['sft']['answer_template']
 
             del item["sft"]
-            del item["grpo"]
+            item.pop("grpo", None)
 
             all_data.append(item)
 
