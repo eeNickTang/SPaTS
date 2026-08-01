@@ -59,7 +59,6 @@ Reproduce from public Qwen3-VL bases:
 | 4B base | [`Qwen/Qwen3-VL-4B-Instruct`](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) |
 
 Full pipeline (SFT → SPaSO) and checkpoint paths: [`configs/README.md`](configs/README.md).
-SPaTS checkpoints are not included; run both training stages before inference.
 
 ## <div align="center">:hammer_and_pick:Data Preparation</div>
 
