@@ -17,9 +17,9 @@
 
 **SPaTS** (Single-Patch Text Spotting) is a vision-centric MLLM framework for scene text spotting. Unlike prior methods that assign multiple patches per text instance, SPaTS represents each instance with a **single optimal anchor patch**, eliminating redundancy and localization ambiguity.
 
-![SPaTS overview](./assets/image.png)
+![SPaTS overview](./assets/overview.png)
 
-<div align="center"><i>Motivation of SPaTS: single-patch grounding vs. multi-patch grounding</i></div>
+<div align="center"><i>Overview of SPaTS: (a) architecture, (b) two-stage training, (c) DEA, and (d) PED.</i></div>
 
 SPaTS introduces three core components:
 
