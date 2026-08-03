@@ -16,15 +16,15 @@ from trl import (
     get_quantization_config,
 )
 
-from SPaTS.trainer.grpo import SPaSOConfig, SPaTSScriptArguments, SPaTSModelConfig
-from SPaTS.trainer.grpo import SPaSOTrainer
-from SPaTS.trainer.grpo.rewards import (
+from SPaTS.trainer.spaso import SPaSOConfig, SPaTSScriptArguments, SPaTSModelConfig
+from SPaTS.trainer.spaso import SPaSOTrainer
+from SPaTS.trainer.spaso.rewards import (
     grounding_format_reward,
     patch_generation_reward,
     patch_dominance_reward,
 )
 
-from SPaTS.trainer.grpo.prompts import SYSTEM_PROMPT, DET_PROMPT, REC_PROMPT
+from SPaTS.trainer.spaso.prompts import SYSTEM_PROMPT, DET_PROMPT, REC_PROMPT
 from SPaTS.utils import spats_env_patch
 spats_env_patch()
 

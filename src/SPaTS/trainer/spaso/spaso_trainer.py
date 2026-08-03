@@ -103,7 +103,7 @@ from trl.trainer.utils import (
 )
 
 from SPaTS.models.spats_processor import VisonTextProcessingClass, parse_visual_tokens_into_completion
-from SPaTS.trainer.grpo.spaso_config import SPaSOConfig, SPaTSScriptArguments, SPaTSModelConfig
+from SPaTS.trainer.spaso.spaso_config import SPaSOConfig, SPaTSScriptArguments, SPaTSModelConfig
 
 
 if is_peft_available():
