@@ -62,11 +62,11 @@ class SPaTSScriptArguments(ScriptArguments):
     )
     stage: str = field(
         default="pt",
-        metadata={"help": "Training stage: 'pt' (post-train) or 'rl' (reinforce)."},
+        metadata={"help": "Training stage: 'pt' for SPaSO (paper reward: r_gen + r_dom)."},
     )
     task: str = field(
         default="spot",
-        metadata={"help": "The task type: if stage is 'pt', 'spot' for spotting, 'kie' for key information extraction, 'mix' for mixed tasks, else if stage is 'rl', 'rec' for recognition, 'det' for detection."},
+        metadata={"help": "Task type for SPaSO: 'spot' or 'kie'."},
     )
     datasets: str = field(
         default="all",

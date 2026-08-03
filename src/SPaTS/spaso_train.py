@@ -19,21 +19,9 @@ from trl import (
 from SPaTS.trainer.grpo import SPaSOConfig, SPaTSScriptArguments, SPaTSModelConfig
 from SPaTS.trainer.grpo import SPaSOTrainer
 from SPaTS.trainer.grpo.rewards import (
-    rec_exact_match_reward,
-    rec_fuzzy_match_reward,
-    rec_format_reward,
-    rec_character_accuracy_reward,
-    rec_word_level_reward,
-    det_iou_reward,
-    det_format_reward,
-    det_precision_reward,
-    det_recall_reward,
-    det_f1_reward,
-    det_center_distance_reward,
     grounding_format_reward,
-    patch_dominance_reward,
-    grounding_detection_reward,
     patch_generation_reward,
+    patch_dominance_reward,
 )
 
 from SPaTS.trainer.grpo.prompts import SYSTEM_PROMPT, DET_PROMPT, REC_PROMPT
@@ -141,29 +129,16 @@ def gather_datasets(datasets, dataset_root="data/SPaTS", task="spot", stage="rl"
     return dataset
 
 def gather_reward_funcs(task, stage):
-    ALL_REWARD_FNS = {
-        "rec": [rec_exact_match_reward, rec_fuzzy_match_reward, rec_format_reward, rec_character_accuracy_reward, rec_word_level_reward],
-        "det": [det_iou_reward, det_format_reward, det_precision_reward, det_recall_reward, det_f1_reward, det_center_distance_reward],
-        "pt": [grounding_format_reward, patch_generation_reward, grounding_detection_reward, patch_dominance_reward],
-    }
-    
-    
+    # Paper SPaSO: r_gen (Eq.8) + r_dom (Eq.9). Format is a gate/log term only.
     if stage == "pt":
-        if task == "spot" or task == "kie":
-            return ALL_REWARD_FNS["pt"], [1.0, 1.0, 0.8, 0.2]  # Example weights for post-training rewards
-        else:
-            raise ValueError(f"Unsupported task for post-training: {task}. Choose 'spot' or 'kie'.")
-        
-    elif stage == "rl":
-        if task == "rec" or task == "det":
-            return ALL_REWARD_FNS[task], None
-        elif task == "mix":
-            return ALL_REWARD_FNS["rec"] + ALL_REWARD_FNS["det"], None
-        else:
-            raise ValueError(f"Unsupported task for reinforcement learning: {task}. Choose 'spot', 'det', or 'mix'.")
-        
-    else:
-        raise ValueError(f"Unknown stage: {stage}. Choose 'pt' or 'rl'.")
+        if task in ("spot", "kie"):
+            return (
+                [grounding_format_reward, patch_generation_reward, patch_dominance_reward],
+                [0.0, 0.7, 0.3],
+            )
+        raise ValueError(f"Unsupported task for post-training: {task}. Choose 'spot' or 'kie'.")
+
+    raise ValueError(f"Unknown stage: {stage}. SPaSO uses stage='pt'.")
 
 
 def init_wandb(training_args, script_args, model_args):
