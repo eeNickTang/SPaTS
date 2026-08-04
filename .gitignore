@@ -55,7 +55,8 @@ inference/scripts/paddle/
 inference/scripts/qwen3/
 inference/scripts/rexomni/
 inference/scripts/api/
-inference/server/paddleocr.sh
+inference/server/
+inference/prompts/text_spotting/bbox/text_spotting_bbox_Hunyuan.txt
 run_scripts/PaDT/
 run_scripts/sft/debug_spot_sft_2b.sh
 run_scripts/spaso/debug_spot_spaso_2b.sh
