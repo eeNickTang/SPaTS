@@ -18,14 +18,14 @@ from .rewards_utils import (
     extract_vt_id,
 )
 
-# Expected completion: There are N ["text"] <|VT_x|><content>...</content>, ...
+# Expected completion: There are N ["text"] <|VRT_x|><content>...</content>, ...
 
 
 def _is_format_valid(content: str) -> bool:
     if not extract_bracket_label(content):
         return False
     expected = extract_first_number(content)
-    obj_matches = re.findall(r"<\|VT_(\d+)\|><content>.*?</content>", content)
+    obj_matches = re.findall(r"<\|VRT_(\d+)\|><content>.*?</content>", content)
     return expected is not None and len(obj_matches) == expected
 
 

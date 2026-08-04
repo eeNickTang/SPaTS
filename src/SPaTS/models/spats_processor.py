@@ -1,6 +1,6 @@
 # Copyright 2025 SPaTS Team. All rights reserved.
 #
-# VT tokenizer / completion parser.
+# VRT tokenizer / completion parser.
 
 import torch
 from transformers.tokenization_utils import AddedToken
@@ -45,8 +45,12 @@ class VisonTextProcessingClass(object):
     
     def set_image_grid_thw(self, image_grid_thw):
         max_visual_patch_num = image_grid_thw.cumprod(-1).max(dim=0)[0][-1] // (self.spatial_merge_size) ** 2
-        if len(self.processing_class.tokenizer.get_vocab()) - self.model_embed_token_size < max_visual_patch_num:
-            self.processing_class.tokenizer.add_tokens([AddedToken("<|VT_%d|>" % i, lstrip=False, rstrip=False, special=False, normalized=False) for i in range(len(self.processing_class.tokenizer.get_vocab()) - self.model_embed_token_size, max_visual_patch_num)])
+        n_visual = len(self.processing_class.tokenizer.get_vocab()) - self.model_embed_token_size
+        if n_visual < max_visual_patch_num:
+            self.processing_class.tokenizer.add_tokens([
+                AddedToken(f"<|VRT_{i}|>", lstrip=False, rstrip=False, special=False, normalized=False)
+                for i in range(n_visual, max_visual_patch_num)
+            ])
         return True
 
     def __call__(self, *args, **kwargs):
@@ -76,16 +80,18 @@ class VisonTextProcessingClass(object):
             patch_ids = [patch_ids]
         else:
             patch_ids = [int(i) for i in patch_ids]
-        return ''.join(['<|VT_%d|>' % i for i in patch_ids])
+        return ''.join([f'<|VRT_{i}|>' for i in patch_ids])
 
 def is_visual_token(token_str):
-    return '<|VT_' in token_str and '|>' in token_str
+    return '<|VRT_' in token_str and '|>' in token_str
 
 import re
 
+_VRT_TAG = r'<\|VRT_\d+\|>'
+
 def completion_format_check(completion_str: str, check_num: bool = True) -> tuple[bool, str]:
     """
-    Validates the structural integrity of the VT-content completion string.
+    Validates the structural integrity of the VRT-content completion string.
     Checks for label presence, count consistency, and orphaned tags.
     """
     if not completion_str or not completion_str.strip():
@@ -97,38 +103,38 @@ def completion_format_check(completion_str: str, check_num: bool = True) -> tupl
     
     expected_count = int(prefix_match.group(1))
 
-    block_pattern = r'((?:<\|VT_\d+\|\>\s*)+)<content>.*?</content>'
+    block_pattern = rf'((?:{_VRT_TAG}\s*)+)<content>.*?</content>'
     valid_blocks = re.findall(block_pattern, completion_str, re.DOTALL)
     num_valid_blocks = len(valid_blocks)
 
     if num_valid_blocks == 0:
-        return False, "No valid <|VT_x|><content>...</content> blocks found."
+        return False, "No valid <|VRT_x|><content>...</content> blocks found."
 
     if num_valid_blocks != expected_count and check_num:
         return False, f"Count mismatch: Expected {expected_count} blocks but found {num_valid_blocks}."
 
-    total_vt_tags = len(re.findall(r'<\|VT_\d+\|>', completion_str))
+    total_vt_tags = len(re.findall(_VRT_TAG, completion_str))
     total_content_tags = len(re.findall(r'<content>', completion_str))
 
-    vts_per_block = [len(re.findall(r'<\|VT_\d+\|>', b)) for b in valid_blocks]
+    vts_per_block = [len(re.findall(_VRT_TAG, b)) for b in valid_blocks]
     total_vts_in_blocks = sum(vts_per_block)
 
     if total_vt_tags != total_vts_in_blocks:
-        return False, "Format error: Orphaned VT tokens found (not paired with <content>)."
+        return False, "Format error: Orphaned VRT tokens found (not paired with <content>)."
 
     if total_content_tags != num_valid_blocks:
-        return False, "Format error: Orphaned <content> tags found (not paired with VT tokens)."
+        return False, "Format error: Orphaned <content> tags found (not paired with VRT tokens)."
 
     if len(set(vts_per_block)) > 1:
-        return False, f"Inconsistent VT count per block: Blocks have varying VT counts {vts_per_block}."
+        return False, f"Inconsistent VRT count per block: Blocks have varying VRT counts {vts_per_block}."
 
     return True, "Strictly valid format."
 
 
 def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, completion_ids, hidden_states, need_thinking_mask=None, image_prototype=None, image_grid_thw=None, dtype=torch.bfloat16, check_num:bool=True):
     """
-    New format supported:
-        <|VT_x|><|VT_x|>...<content>LABEL</content>
+    Format:
+        <|VRT_x|><|VRT_x|>...<content>LABEL</content>
     """
 
     dim = hidden_states[0][-1].shape[-1]
@@ -299,6 +305,6 @@ def parse_visual_tokens_into_completion(processor: VisonTextProcessingClass, com
 
 
 if __name__ == "__main__":
-    test = 'There are 7 ["text"] <|VT_93|><|VT_93|><content>HONESTY</content>, <|VT_71|><|VT_93|><content>INTEGRIT</content>, <|VT_154|><|VT_93|><content>EST</content>, <|VT_176|><|VT_93|><content>190</content>, <|VT_93|><|VT_93|><content>RELIABILITY</content>, <|VT_92|><|VT_93|><content>R</content> and <|VT_103|><content>ATLANTIC</content> in this image.'
+    test = 'There are 7 ["text"] <|VRT_93|><|VRT_93|><content>HONESTY</content>, <|VRT_71|><|VRT_93|><content>INTEGRIT</content>, <|VRT_154|><|VRT_93|><content>EST</content>, <|VRT_176|><|VRT_93|><content>190</content>, <|VRT_93|><|VRT_93|><content>RELIABILITY</content>, <|VRT_92|><|VRT_93|><content>R</content> and <|VRT_103|><content>ATLANTIC</content> in this image.'
     is_valid, reason = completion_format_check(test)
     print(f"Is valid: {is_valid}, Reason: {reason}")

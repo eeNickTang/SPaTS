@@ -13,10 +13,10 @@ def extract_bracket_label(content: str) -> Optional[str]:
 
 
 def extract_vt_id(token: str) -> Optional[int]:
-    """Extract integer id from a token like '<|VT_201|>'."""
+    """Extract integer id from a token like '<|VRT_201|>'."""
     if token is None:
         return None
-    match = re.fullmatch(r"<\|VT_(\d+)\|>", token)
+    match = re.fullmatch(r"<\|VRT_(\d+)\|>", token)
     return int(match.group(1)) if match else None
 
 

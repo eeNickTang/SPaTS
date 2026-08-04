@@ -60,7 +60,7 @@ def visualize_vt_to_image_attention(
     vt_info = []
     content_idx = 0
     for idx, vt in enumerate(vts):
-        if re.findall(r'<\|VT_(\d+)\|>', vt):
+        if re.findall(r'<\|VRT_(\d+)\|>', vt):
             # Get corresponding content from vt_contents list
             if content_idx < len(vt_contents):
                 content = vt_contents[content_idx]
@@ -483,7 +483,7 @@ if __name__ == "__main__":
             cv2.polylines(image_bezier, [bezier_pts_int[4:]], False, obj_color, 4)
 
         ## VT - use object color
-        vt_idxs = re.findall(r'<\|VT_(\d+)\|>', vt)
+        vt_idxs = re.findall(r'<\|VRT_(\d+)\|>', vt)
         for vt_idx in vt_idxs:
             vt_x, vt_y = int(vt_idx) % patch_w, int(vt_idx) // patch_w
             vt_seg[int(vt_y * 2*patch_size): int((vt_y + 1) * 2*patch_size), int(vt_x * 2*patch_size): int((vt_x + 1) * 2*patch_size), :] = obj_color
@@ -558,7 +558,7 @@ if __name__ == "__main__":
     all_vt_ids = set()
     for obj_data in objects_data:
         vt = obj_data['vt']
-        vt_idxs = re.findall(r'<\|VT_(\d+)\|>', vt)
+        vt_idxs = re.findall(r'<\|VRT_(\d+)\|>', vt)
         all_vt_ids.update(vt_idxs)
 
     # Extract and save each VT patch
@@ -597,7 +597,7 @@ if __name__ == "__main__":
 
         # Extract VT ID for filename
         vt_id = 'N/A'
-        vt_match = re.search(r'<\|VT_(\d+)\|>', vt)
+        vt_match = re.search(r'<\|VRT_(\d+)\|>', vt)
         if vt_match:
             vt_id = vt_match.group(1)
 
@@ -673,7 +673,7 @@ if __name__ == "__main__":
 
         # 4. VT visualization (ONLY VT patch)
         obj_vt = np.zeros_like(image_resized)
-        vt_idxs = re.findall(r'<\|VT_(\d+)\|>', vt)
+        vt_idxs = re.findall(r'<\|VRT_(\d+)\|>', vt)
         for vt_idx in vt_idxs:
             vt_x, vt_y = int(vt_idx) % patch_w, int(vt_idx) // patch_w
             obj_vt[int(vt_y * 2*patch_size): int((vt_y + 1) * 2*patch_size),

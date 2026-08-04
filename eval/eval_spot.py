@@ -389,8 +389,7 @@ class SpotPatchEvaluator:
         return matches, valid_gt_nums, valid_pred_nums 
     
     def _vt_id(self, token_str) -> int:
-        # ponytail: accept legacy <|VRT_|> from PaDT checkpoints
-        return int(token_str.replace('<|VT_', '').replace('<|VRT_', '').replace('|>', ''))
+        return int(token_str.replace('<|VRT_', '').replace('|>', ''))
 
     def _process_single_image(self, item_id, gt_item, eval_items_dict, score_thres, dataset_name, lexicon_type, lexicons, pairs, is_wordspotting):
         """Process a single image and return its evaluation metrics."""
