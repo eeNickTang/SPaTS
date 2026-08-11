@@ -33,10 +33,10 @@ def gather_datasets(datasets, dataset_root="data/SPaTS", task="spot", stage="rl"
     ALL_DATASETS = {
         "spot": [
             "totaltext", "mlt2017", "CTW1500", "syntext1", "syntext2",
-            "icdar2013", "icdar2015"
+            "icdar2013", "icdar2015",
         ],
         "kie": [
-            "SROIE", "cord-v2"
+            "SROIE", "cord-v2",
         ],
     }
 
