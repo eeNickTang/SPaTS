@@ -1,16 +1,16 @@
 # <div align="center">:stars:SPaTS
 
 <div align="center">
-  <a href="http://dlvc-lab.net/lianwen/"> <img alt="SCUT DLVC Lab" src="https://img.shields.io/badge/SCUT-DLVC_Lab-A85882?logo=Academia&logoColor=hsl"></a>
-  <a href="https://2026.acmmm.org/"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-coming_soon-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
-  <a href="https://arxiv.org/abs/2607.27902"> <img alt="Static Badge" src="https://img.shields.io/badge/arXiv-2607.27902-%23CE0000?logo=arXiv&logoColor=rgb&labelColor=gray"></a>
-  <a href="./LICENSE"> <img alt="Static Badge" src="https://img.shields.io/badge/License-MIT-2EA44F?logo=opensourceinitiative&logoColor=white"></a>
+  <a href="http://dlvc-lab.net/lianwen/"> <img alt="SCUT DLVC Lab" src="https://img.shields.io/badge/SCUT-DLVC_Lab-A85882?logo=academia&logoColor=white"></a>
+  <a href="https://doi.org/10.1145/3767308.3835174"> <img alt="ACM MM'26" src="https://img.shields.io/badge/ACM_MM'26-Paper-%23327FE6?logo=acm&logoColor=white&labelColor=0066CC"></a>
+  <a href="https://arxiv.org/abs/2607.27902"> <img alt="arXiv" src="https://img.shields.io/badge/arXiv-2607.27902-b31b1b?logo=arxiv&logoColor=white"></a>
+  <a href="./LICENSE"> <img alt="License" src="https://img.shields.io/badge/License-MIT-2EA44F?logo=opensourceinitiative&logoColor=white"></a>
 <p></p>
 
 
 <a href="https://arxiv.org/abs/2607.27902"> <b>One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting</b> </a>
 
-<b>ACM International Conference on Multimedia (ACM MM), 2026</b>
+<a href="https://doi.org/10.1145/3767308.3835174"><b>ACM International Conference on Multimedia (ACM MM), 2026</b></a>
 </div>
 
 ## <div align="center">:ocean:Introduction</div>
@@ -212,14 +212,16 @@ outputs are also excluded from Git.
 ## <div align="center">:clipboard:Citation</div>
 If you find our work useful or interesting, please feel free to cite it!
 ```bibtex
-@misc{tang2026onepatch,
-  title         = {One Patch Is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-Based Scene Text Spotting},
-  author        = {Tang, Rui and Yang, Wentao and Zhang, Peirong and Shi, Yongxin and Zhang, Shun and He, Huiguo and Jin, Lianwen},
-  year          = {2026},
-  eprint        = {2607.27902},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.CV},
-  url           = {https://arxiv.org/abs/2607.27902}
+@inproceedings{10.1145/3767308.3835174,
+  author    = {Tang, Rui and Yang, Wentao and Zhang, Peirong and Shi, Yongxin and Zhang, Shun and He, Huiguo and Jin, Lianwen},
+  title     = {One Patch is Enough: Reinforcement-Optimized Visual Token Grounding for MLLM-based Scene Text Spotting},
+  booktitle = {Proceedings of the 34th ACM International Conference on Multimedia},
+  year      = {2026},
+  pages     = {9490–9499},
+  isbn      = {9798400722134},
+  location  = {Rio de Janeiro, Brazil},
+  doi       = {10.1145/3767308.3835174},
+  url       = {https://doi.org/10.1145/3767308.3835174}
 }
 ```
 
